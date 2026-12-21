@@ -3,12 +3,13 @@
  * always crisp, always tappable, and never drift from their hit areas
  * (the exact class of bug that killed the old game's top-right corner).
  */
-import { store } from '../core/store';
+import { store, type Buffs, type Inventory } from '../core/store';
 import type { Input } from '../core/input';
 import { ITEMS, itemGlyph } from '../data/items';
 import { audio } from '../audio/audio';
 
 const MAX_CHIPS = 5;
+const BUFF_IDS = ['speed', 'glow', 'breath'] as const;
 
 export class Hud {
   private inv: HTMLElement;
@@ -20,6 +21,7 @@ export class Hud {
   private jumpBtn: HTMLButtonElement;
   private timeChip: HTMLElement;
   private buffBox: HTMLElement;
+  private buffChips = new Map<keyof Buffs, HTMLElement>();
   private toastBox: HTMLElement;
   private sleepFade: HTMLElement;
   private underwaterTint: HTMLElement;
@@ -125,7 +127,10 @@ export class Hud {
     this.sleepFade.className = 'sleep-fade hidden';
     root.appendChild(this.sleepFade);
 
+    let lastInventory: Inventory | undefined;
     store.subscribe((s) => {
+      if (lastInventory === s.inventory) return;
+      lastInventory = s.inventory;
       this.inv.innerHTML = '';
       const owned = ITEMS.filter((i) => (s.inventory[i.id] ?? 0) > 0);
       for (const item of owned.slice(0, MAX_CHIPS)) {
@@ -145,9 +150,14 @@ export class Hud {
   }
 
   private lastActionLabel: string | null = null;
+  private lastDanger = false;
+  private lastCancelable = false;
 
   /** the big context button; null hides it. danger renders the invalid-placement state */
   setAction(label: string | null, opts: { danger?: boolean; cancelable?: boolean } = {}) {
+    if (label === this.lastActionLabel && !!opts.danger === this.lastDanger && !!opts.cancelable === this.lastCancelable) return;
+    this.lastDanger = !!opts.danger;
+    this.lastCancelable = !!opts.cancelable;
     if (label) {
       this.actionBtn.textContent = label;
       this.actionBtn.classList.remove('hidden');
@@ -170,28 +180,33 @@ export class Hud {
     const mins = Math.floor((time * 24 - hours) * 60);
     const icon = time > 0.26 && time < 0.76 ? '☀️' : '🌙';
     const tide = tideRising === undefined ? '' : ` · 🌊${tideRising ? '▲' : '▼'}`;
-    this.timeChip.textContent = `${icon} Day ${day} · ${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}${tide}`;
+    const label = `${icon} Day ${day} · ${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}${tide}`;
+    if (this.timeChip.textContent !== label) this.timeChip.textContent = label;
   }
 
-  setBuffs(buffs: { speed: number; glow: number; breath: number }) {
-    this.buffBox.innerHTML = '';
-    const entries: Array<[string, number]> = [
-      ['/images/icons/buffs/speed.webp', buffs.speed],
-      ['/images/icons/buffs/glow.webp', buffs.glow],
-    ];
-    for (const [icon, secs] of entries) {
-      if (secs <= 0) continue;
-      const chip = document.createElement('div');
-      chip.className = 'chip buff-chip';
-      chip.innerHTML = `<img class="buff-icon" src="${icon}" alt=""/> ${Math.ceil(secs)}s`;
-      this.buffBox.appendChild(chip);
-    }
-    // kelp lungs: emoji chip until the next icon batch lands
-    if (buffs.breath > 0) {
-      const chip = document.createElement('div');
-      chip.className = 'chip buff-chip';
-      chip.innerHTML = `<span class="buff-emoji">🫧</span> ${Math.ceil(buffs.breath)}s`;
-      this.buffBox.appendChild(chip);
+  setBuffs(buffs: Buffs) {
+    for (const id of BUFF_IDS) {
+      const seconds = Math.ceil(buffs[id]);
+      let chip = this.buffChips.get(id);
+      if (seconds <= 0) {
+        if (chip) {
+          chip.remove();
+          this.buffChips.delete(id);
+        }
+        continue;
+      }
+      if (!chip) {
+        chip = document.createElement('div');
+        chip.className = 'chip buff-chip';
+        chip.innerHTML = id === 'breath'
+          ? '<span class="buff-emoji">🫧</span>'
+          : `<img class="buff-icon" src="/images/icons/buffs/${id}.webp" alt=""/>`;
+        chip.appendChild(document.createTextNode(''));
+        this.buffBox.appendChild(chip);
+        this.buffChips.set(id, chip);
+      }
+      const label = `${seconds}s`;
+      if (chip.lastChild!.nodeValue !== label) chip.lastChild!.nodeValue = label;
     }
   }
 
@@ -205,11 +220,8 @@ export class Hud {
 
   /** breath as 0..1, or null to hide the meter entirely */
   setBreath(fraction: number | null) {
-    if (fraction === null) {
-      this.breathMeter.classList.add('hidden');
-      return;
-    }
-    this.breathMeter.classList.remove('hidden');
+    this.breathMeter.classList.toggle('hidden', fraction === null);
+    if (fraction === null) return;
     this.breathFill.style.width = `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
     this.breathFill.classList.toggle('low', fraction < 0.28);
   }

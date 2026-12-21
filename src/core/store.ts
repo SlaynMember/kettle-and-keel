@@ -232,8 +232,8 @@ class Store {
     return this.state.inventory[itemId] ?? 0;
   }
 
-  /** atomically spend a set of items; returns false (and changes nothing) if short */
-  spend(costs: Partial<Record<string, number>>): boolean {
+  /** Spend and grant a crafted output in one inventory change. */
+  spend(costs: Partial<Inventory>, output?: { id: string; qty: number }): boolean {
     const inventory = { ...this.state.inventory };
     for (const [id, qty] of Object.entries(costs)) {
       if ((inventory[id] ?? 0) < (qty ?? 0)) return false;
@@ -242,6 +242,7 @@ class Store {
       inventory[id] = (inventory[id] ?? 0) - (qty ?? 0);
       if (inventory[id] <= 0) delete inventory[id];
     }
+    if (output) inventory[output.id] = (inventory[output.id] ?? 0) + output.qty;
     this.set({ inventory });
     return true;
   }

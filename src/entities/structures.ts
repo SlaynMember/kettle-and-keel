@@ -662,6 +662,7 @@ export class Structures {
   }
 
   private persist() {
+    this.persistTimer = 0;
     store.set({
       structures: [
         ...this.racks.map((r) => r.data),
@@ -692,18 +693,20 @@ export class Structures {
       });
     }
 
-    let dirty = false;
+    let ticking = false;
+    let finished = false;
 
     // drying timers
     for (const rack of this.racks) {
       const d = rack.data;
       if (d.drying && d.secondsLeft > 0) {
+        ticking = true;
         d.secondsLeft -= dt;
         this.tintBundles(rack);
         if (d.secondsLeft <= 0) {
           d.secondsLeft = 0;
           this.onToast('Herbs are dry — collect them at the rack!');
-          dirty = true;
+          finished = true;
         }
       }
     }
@@ -712,19 +715,17 @@ export class Structures {
     for (const garden of this.gardens) {
       const d = garden.data;
       if (d.crop && d.secondsLeft > 0) {
+        ticking = true;
         d.secondsLeft -= dt;
         if (d.secondsLeft <= 0) {
           d.secondsLeft = 0;
-          dirty = true;
+          finished = true;
         }
         this.syncPlant(garden);
       }
     }
 
-    this.persistTimer += dt;
-    if (dirty || this.persistTimer > 5) {
-      this.persistTimer = 0;
-      this.persist();
-    }
+    if (ticking) this.persistTimer += dt;
+    if (finished || this.persistTimer > 5) this.persist();
   }
 }

@@ -285,6 +285,8 @@ export class Boat {
   }
 
   private persist() {
+    const saved = store.get().boat;
+    if (saved.stage === 2 && saved.x === this.position.x && saved.z === this.position.z && saved.heading === this.heading) return;
     store.set({ boat: { stage: 2, x: this.position.x, z: this.position.z, heading: this.heading } });
   }
 

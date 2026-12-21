@@ -227,12 +227,9 @@ function checkDiscoveries() {
     .map(([id]) => id);
   const fresh = owned.filter((id) => !s.discovered.includes(id));
   if (fresh.length === 0) return;
-  if (!started) {
-    store.set({ discovered: [...s.discovered, ...fresh] });
-    return;
-  }
+  store.set({ discovered: [...s.discovered, ...fresh] });
+  if (!started) return;
   for (const id of fresh) {
-    store.set({ discovered: [...store.get().discovered, id] });
     const flavor = FLAVOR[id as ItemId];
     const item = ITEM_BY_ID.get(id as ItemId);
     if (flavor && item) cards.discovery(item, flavor);
@@ -364,7 +361,10 @@ function tick() {
   buffPersistTimer += dt;
   if (buffPersistTimer > 5) {
     buffPersistTimer = 0;
-    store.set({ buffs: { ...buffs } });
+    const saved = store.get().buffs;
+    if (saved.speed !== buffs.speed || saved.glow !== buffs.glow || saved.breath !== buffs.breath) {
+      store.set({ buffs: { ...buffs } });
+    }
   }
 
   // digging: award the pending item once the gather animation's had time to land

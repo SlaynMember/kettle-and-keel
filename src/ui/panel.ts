@@ -42,8 +42,14 @@ export class SatchelPanel {
     this.el.addEventListener('pointerdown', (e) => {
       if (e.target === this.el) this.close(); // tap backdrop to close
     });
-    store.subscribe(() => {
-      if (this.isOpen) this.render();
+    let previous = store.get();
+    store.subscribe((s) => {
+      const inventoryChanged = previous.inventory !== s.inventory;
+      const recipesChanged = inventoryChanged || previous.discovered !== s.discovered;
+      previous = s;
+      if (!this.isOpen) return;
+      if (inventoryChanged) this.renderInventory();
+      if (recipesChanged) this.renderRecipes();
     });
   }
 
@@ -56,7 +62,8 @@ export class SatchelPanel {
     this.title.textContent = kettleMode ? 'The Kettle' : 'Satchel';
     this.el.inert = false;
     this.el.classList.remove('hidden');
-    this.render();
+    this.renderInventory();
+    this.renderRecipes();
     this.el.querySelector('.satchel-card')!.scrollTop = 0;
     audio.sfx('sfx-ui-click');
   }
@@ -70,9 +77,8 @@ export class SatchelPanel {
     this.isOpen ? this.close() : this.open(false);
   }
 
-  private render() {
+  private renderInventory() {
     const inv = store.get().inventory;
-    const discovered = store.get().discovered;
 
     // inventory grid
     this.grid.innerHTML = '';
@@ -95,8 +101,10 @@ export class SatchelPanel {
       cell.title = item.desc;
       this.grid.appendChild(cell);
     }
+  }
 
-    // recipes
+  private renderRecipes() {
+    const { inventory: inv, discovered } = store.get();
     this.recipeBox.innerHTML = '';
     const recipes = RECIPES.filter((r) => (this.kettleMode ? true : r.station === 'hand'));
     for (const r of recipes) {
@@ -136,8 +144,7 @@ export class SatchelPanel {
       btn.textContent = r.station === 'kettle' && !this.kettleMode ? 'At kettle' : 'Craft';
       btn.disabled = !affordable || !atStation;
       btn.addEventListener('click', () => {
-        if (store.spend(r.inputs)) {
-          store.addItem(r.output, r.outputQty);
+        if (store.spend(r.inputs, { id: r.output, qty: r.outputQty })) {
           audio.sfx('sfx-levelup');
           this.onToast(`Crafted ${out.name} ${out.emoji}`);
         }
