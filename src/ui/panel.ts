@@ -23,11 +23,12 @@ export class SatchelPanel {
     this.onToast = toast;
     this.el = document.createElement('div');
     this.el.className = 'satchel hidden';
+    this.el.inert = true;
     this.el.innerHTML = `
       <div class="satchel-card">
         <div class="satchel-head">
           <div class="satchel-title">Satchel</div>
-          <button class="satchel-close">✕</button>
+          <button class="satchel-close" aria-label="Close">✕</button>
         </div>
         <div class="satchel-grid"></div>
         <div class="satchel-sub">Crafting</div>
@@ -53,12 +54,15 @@ export class SatchelPanel {
   open(kettleMode = false) {
     this.kettleMode = kettleMode;
     this.title.textContent = kettleMode ? 'The Kettle' : 'Satchel';
+    this.el.inert = false;
     this.el.classList.remove('hidden');
     this.render();
+    this.el.querySelector('.satchel-card')!.scrollTop = 0;
     audio.sfx('sfx-ui-click');
   }
 
   close() {
+    this.el.inert = true;
     this.el.classList.add('hidden');
   }
 

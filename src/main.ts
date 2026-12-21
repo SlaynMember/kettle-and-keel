@@ -135,11 +135,9 @@ beachFinds.onNote = (text) => {
 
 hud = new Hud(uiRoot, {
   onAction: () => triggerAction(),
-  onSatchel: () => panel.toggle(),
+  onSatchel: toggleSatchel,
   onCancel: () => structures.cancelPlacement(),
-  onDiveHold: (held) => {
-    input.diveTouch = held;
-  },
+  input,
 });
 
 // the boat, the sharks, and who they answer to
@@ -291,7 +289,7 @@ function stopWatchingStar() {
 }
 
 function triggerAction() {
-  if (sleeping) return;
+  if (!started || sleeping) return;
   if (cards.noteOpen) {
     cards.closeNote();
     return;
@@ -320,10 +318,11 @@ function triggerAction() {
   interactions.trigger();
 }
 input.onInteract(() => triggerAction());
-input.onTogglePanel(() => {
-  if (structures.placing) return;
+function toggleSatchel() {
+  if (!started || structures.placing || sleeping || cards.noteOpen || dialogue.isOpen) return;
   panel.toggle();
-});
+}
+input.onTogglePanel(toggleSatchel);
 input.onEscape(() => {
   if (structures.placing) structures.cancelPlacement();
   else panel.close();
@@ -343,10 +342,10 @@ function tick() {
   if (!started) {
     rig.yaw += dt * 0.05; // slow establishing orbit behind the intro overlay
   }
-  input.update();
   setWorldTime(sky.time); // stamp the tide before anything samples the water
 
   const inputLive = started && !panel.isOpen && !dialogue.isOpen && !sleeping && !cards.noteOpen;
+  input.update(inputLive);
   if (boat.sailing) {
     // aboard: the boat consumes movement, the player just rides the deck
     boat.update(dt, inputLive ? input.move : idleInput.move);
@@ -470,7 +469,8 @@ function tick() {
     fog.near = 70;
     fog.far = 320;
   }
-  hud.setDiveVisible(started && player.swimming && !boat.sailing && !panel.isOpen && !dialogue.isOpen);
+  if (!player.swimming || boat.sailing) input.releaseDive();
+  hud.setControls(inputLive, player.swimming, boat.sailing);
   const breathRelevant = player.swimming && (player.underwater || player.breath < player.breathMax - 0.5);
   hud.setBreath(breathRelevant ? player.breath / player.breathMax : null);
   if (player.gasping && !wasGasping) toast('You bob up, lungs burning.');

@@ -9,12 +9,14 @@
 export class Input {
   /** normalized move intent, x = right, y = forward, length <= 1 */
   move = { x: 0, y: 0 };
-  /** Space held: jump on land, paddle up to the surface while swimming */
+  /** Space or Jump/Surface: jump on land, paddle up while swimming */
   jump = false;
   /** C/Shift held (or the HUD dive button): swim down while in the water */
   dive = false;
-  /** the HUD dive button sets this on pointerdown/up; merged into `dive` */
-  diveTouch = false;
+  private jumpPointer: number | null = null;
+  private divePointer: number | null = null;
+  // A quick tap can start and finish between two animation frames.
+  private jumpPressed = false;
 
   private lookDX = 0;
   private lookDY = 0;
@@ -31,7 +33,7 @@ export class Input {
   private lookPointer: number | null = null;
   private moveOrigin = { x: 0, y: 0 };
   private lookLast = { x: 0, y: 0 };
-  private mouseDown = false;
+  private mousePointer: number | null = null;
 
   // joystick DOM
   private joyBase: HTMLDivElement;
@@ -51,6 +53,7 @@ export class Input {
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onUp);
     window.addEventListener('pointercancel', this.onUp);
+    window.addEventListener('lostpointercapture', this.onUp);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
 
     window.addEventListener('keydown', (e) => {
@@ -63,7 +66,43 @@ export class Input {
       if (e.code === 'Escape') this.escapeHandlers.forEach((fn) => fn());
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', this.reset);
+    window.addEventListener('pagehide', this.reset);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.reset();
+    });
+  }
+
+  /** One contact owns each hold, independently of the stick and look drag. */
+  bindHold(button: HTMLButtonElement, action: 'jump' | 'dive') {
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (e.button !== 0) return;
+      if (action === 'jump') {
+        if (this.jumpPointer !== null) return;
+        this.jumpPointer = e.pointerId;
+        this.jumpPressed = true;
+      } else {
+        if (this.divePointer !== null) return;
+        this.divePointer = e.pointerId;
+      }
+      if (e.isTrusted) button.setPointerCapture(e.pointerId);
+    });
+  }
+
+  private reset = () => {
+    this.keys.clear();
+    this.jumpPointer = this.divePointer = this.mousePointer = this.lookPointer = null;
+    this.jumpPressed = this.jump = this.dive = false;
+    this.lookDX = this.lookDY = this.wheelDY = 0;
+    this.move.x = this.move.y = 0;
+    if (this.movePointer !== null) this.hideJoystick();
+    this.movePointer = null;
+  };
+
+  /** Drop a hold if its control goes away, even if the finger stays down. */
+  releaseDive() {
+    this.divePointer = null;
   }
 
   onInteract(fn: () => void) {
@@ -99,7 +138,11 @@ export class Input {
     return out;
   }
 
-  update() {
+  update(live: boolean) {
+    if (!live) {
+      this.reset();
+      return;
+    }
     // keyboard movement merges with (and yields to) touch joystick
     if (this.movePointer === null) {
       let x = 0;
@@ -112,13 +155,16 @@ export class Input {
       this.move.x = len > 0 ? x / len : 0;
       this.move.y = len > 0 ? y / len : 0;
     }
-    this.jump = this.keys.has('Space');
-    this.dive = this.diveTouch || this.keys.has('KeyC') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    this.jump = this.jumpPressed || this.jumpPointer !== null || this.keys.has('Space');
+    this.jumpPressed = false;
+    this.dive = this.divePointer !== null || this.keys.has('KeyC') || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
   }
 
   private onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    if (e.isTrusted) (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     if (e.pointerType === 'mouse') {
-      this.mouseDown = true;
+      this.mousePointer = e.pointerId;
       this.mouseDownAt = { x: e.clientX, y: e.clientY, t: performance.now() };
       this.mouseDragged = false;
       return;
@@ -136,7 +182,7 @@ export class Input {
 
   private onMove = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') {
-      if (this.mouseDown) {
+      if (e.pointerId === this.mousePointer) {
         this.lookDX += e.movementX;
         this.lookDY += e.movementY;
         if (Math.hypot(e.clientX - this.mouseDownAt.x, e.clientY - this.mouseDownAt.y) > 6) {
@@ -165,21 +211,27 @@ export class Input {
   };
 
   private onUp = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse') {
-      this.mouseDown = false;
+    const released = e.type === 'pointerup';
+    if (e.pointerId === this.jumpPointer) {
+      this.jumpPointer = null;
+      if (!released) this.jumpPressed = false;
+    } else if (e.pointerId === this.divePointer) {
+      this.divePointer = null;
+    } else if (e.pointerId === this.mousePointer) {
+      this.mousePointer = null;
+      if (!released) this.lookDX = this.lookDY = 0;
       // a short, still click (not a look-drag) triggers the active interaction
-      if (!this.mouseDragged && performance.now() - this.mouseDownAt.t < 350) {
+      if (released && !this.mouseDragged && performance.now() - this.mouseDownAt.t < 350) {
         this.fireInteract();
       }
-      return;
-    }
-    if (e.pointerId === this.movePointer) {
+    } else if (e.pointerId === this.movePointer) {
       this.movePointer = null;
       this.move.x = 0;
       this.move.y = 0;
       this.hideJoystick();
     } else if (e.pointerId === this.lookPointer) {
       this.lookPointer = null;
+      if (!released) this.lookDX = this.lookDY = 0;
     }
   };
 

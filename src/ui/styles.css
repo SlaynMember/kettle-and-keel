@@ -35,7 +35,7 @@ body,
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
 }
 
@@ -62,6 +62,8 @@ body,
    passive/hidden overlay must be re-disabled at equal-or-higher specificity
    or it invisibly eats canvas touches — this is exactly the bug that broke
    phone movement in v1 */
+#ui > .hud-topright,
+#ui > .hud-actions,
 #ui > .hud-inventory,
 #ui > .hud-buffs,
 #ui > .toast-box,
@@ -75,6 +77,14 @@ body,
 #ui > .dialogue.hidden,
 #ui > .note-card.hidden {
   pointer-events: none;
+}
+
+/* Gaps between controls stay available to the look drag. */
+.hud-topright button,
+.hud-actions button {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 button {
@@ -242,8 +252,8 @@ img.buff-icon {
 }
 
 .icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 1.5px solid rgba(253, 243, 223, 0.14);
   border-radius: 50%;
   background: var(--night-glass);
@@ -296,7 +306,25 @@ img.buff-icon {
   gap: 10px;
 }
 
+.hud-context,
+.hud-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-actions.hidden,
+.hud-actions .hidden {
+  display: none;
+}
+
+.hud-context:has(.cancel-btn:not(.hidden)) + .hud-controls .satchel-btn {
+  visibility: hidden;
+}
+
 .gather-btn {
+  max-width: min(46vw, 320px);
+  min-height: 46px;
   padding: 15px 24px;
   border: none;
   border-radius: 999px;
@@ -319,12 +347,6 @@ img.buff-icon {
   box-shadow:
     0 1px 0 var(--sunset-dark),
     0 4px 10px rgba(43, 30, 20, 0.3);
-}
-
-.gather-btn.hidden {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(8px);
 }
 
 .gather-btn.pop {
@@ -351,6 +373,7 @@ img.buff-icon {
 }
 
 .cancel-btn {
+  min-height: 44px;
   padding: 9px 18px;
   border: none;
   border-radius: 999px;
@@ -359,10 +382,6 @@ img.buff-icon {
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-}
-
-.cancel-btn.hidden {
-  display: none;
 }
 
 .satchel-btn {
@@ -441,22 +460,29 @@ img.buff-icon {
 }
 
 .satchel-card {
-  width: min(430px, calc(100vw - 32px));
-  max-height: min(560px, calc(100vh - 40px));
+  width: min(430px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: min(560px, calc(100% - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scroll-padding-top: 64px;
   background: var(--cream);
   border: 3px solid var(--wood);
   border-radius: 22px;
-  padding: 16px;
+  padding: 0 16px 12px;
   box-shadow: 0 14px 40px rgba(20, 15, 8, 0.45);
   color: var(--ink);
 }
 
 .satchel-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 0;
+  background: var(--cream);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
 }
 
 .satchel-title {
@@ -466,8 +492,8 @@ img.buff-icon {
 }
 
 .satchel-close {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
   background: var(--parchment);
@@ -525,10 +551,12 @@ img.buff-icon {
 }
 
 .inv-action {
+  width: 100%;
+  min-height: 44px;
   margin-top: 3px;
   border: none;
   border-radius: 999px;
-  background: var(--leaf);
+  background: #4b793a;
   color: #fff;
   font-size: 12px;
   font-weight: 700;
@@ -612,6 +640,7 @@ img.buff-icon {
 }
 
 .recipe-btn {
+  min-height: 44px;
   border: none;
   border-radius: 999px;
   background: var(--sunset);
@@ -685,7 +714,23 @@ img.buff-icon {
   margin-top: 26px;
   font-size: 15px;
   line-height: 1.6;
-  opacity: 0.6;
+  opacity: 0.9;
+}
+
+.intro-card .hint:not(.desktop-hint),
+.jump-btn {
+  display: none;
+}
+
+@media (any-pointer: coarse) {
+  .intro-card .hint:not(.desktop-hint),
+  .jump-btn {
+    display: block;
+  }
+
+  .intro-card .desktop-hint {
+    display: none;
+  }
 }
 
 .begin-btn {
@@ -951,13 +996,17 @@ img.discovery-glyph-img {
 }
 
 /* ---------- v3: the sea ---------- */
+.jump-btn,
 .dive-btn {
-  width: 58px;
+  min-width: 72px;
   height: 58px;
   border: none;
-  border-radius: 50%;
-  background: #2f7f9e;
-  font-size: 26px;
+  border-radius: 28px;
+  padding: 0 12px;
+  color: white;
+  background: #226d8b;
+  font-size: 15px;
+  font-weight: 600;
   box-shadow:
     0 4px 0 #205a72,
     0 8px 18px rgba(43, 30, 20, 0.35);
@@ -967,15 +1016,29 @@ img.discovery-glyph-img {
     opacity 0.15s;
 }
 
+.jump-btn::before,
+.dive-btn::after {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 3px 3px 0 0;
+  margin: 5px auto 0;
+  transform: rotate(-45deg);
+}
+
+.dive-btn::after {
+  transform: rotate(135deg);
+  margin: 0 auto 5px;
+}
+
+.jump-btn:active,
 .dive-btn:active {
   transform: translateY(3px);
   box-shadow:
     0 1px 0 #205a72,
     0 4px 10px rgba(43, 30, 20, 0.3);
-}
-
-.dive-btn.hidden {
-  display: none;
 }
 
 .breath-meter {
@@ -1030,4 +1093,79 @@ img.discovery-glyph-img {
 
 .buff-emoji {
   font-size: 15px;
+}
+
+@media (max-height: 480px) {
+  .intro {
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+
+  .intro-card {
+    padding: 6px;
+  }
+
+  .intro-card h1 {
+    font-size: clamp(38px, 14vh, 58px);
+  }
+
+  .intro-card .hint,
+  .begin-btn {
+    margin-top: 16px;
+  }
+
+  .guide-card {
+    top: calc(62px + env(safe-area-inset-top));
+    max-width: min(260px, 38vw);
+    padding: 6px 12px;
+  }
+
+  .guide-text {
+    font-size: 13px;
+  }
+
+  .hud-buffs {
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: calc(12px + env(safe-area-inset-left));
+    right: auto;
+    flex-direction: row;
+  }
+
+  .hud-actions {
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    right: calc(12px + env(safe-area-inset-right));
+  }
+
+  .gather-btn {
+    font-size: 15px;
+    padding: 10px 16px;
+  }
+
+  .breath-meter {
+    bottom: calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .breath-track {
+    width: 10vw;
+  }
+}
+
+@media (max-width: 410px) {
+  .recipe-row {
+    padding: 6px;
+    gap: 4px;
+  }
+
+  .recipe-out {
+    overflow-wrap: anywhere;
+  }
+
+  .recipe-btn {
+    padding: 6px 9px;
+  }
+
+  .recipe-costs {
+    flex-wrap: wrap;
+    max-width: 80px;
+  }
 }

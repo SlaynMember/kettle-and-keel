@@ -1,0 +1,83 @@
+// Run npm test after npx playwright install chromium. All saves are local to
+// disposable browser contexts. KK_SHOTS may point at a directory for screenshots.
+import assert from 'node:assert/strict';
+import { after, before } from 'node:test';
+import { chromium } from 'playwright';
+import { preview } from 'vite';
+
+let browser, server;
+before(async () => {
+  server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal'] : [] });
+});
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
+
+export async function game(t, { width = 844, height = 390, mobile = true, save } = {}) {
+  const page = await browser.newPage({
+    viewport: { width, height }, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: mobile ? 3 : 1,
+  });
+  page.setDefaultTimeout(7000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+  });
+  if (save) await page.addInitScript(data => {
+    if (!localStorage.getItem('kk-save-v0')) localStorage.setItem('kk-save-v0', JSON.stringify(data));
+  }, save);
+  await page.goto(server.resolvedUrls.local[0]);
+  return page;
+}
+
+export async function shot(page, name) {
+  if (process.env.KK_SHOTS) await page.screenshot({ path: process.env.KK_SHOTS + '/' + name + '.png', scale: 'css' });
+}
+
+export async function enter(page, mobile = true) {
+  const start = page.locator('.begin-btn');
+  await start.waitFor();
+  await hit(start);
+  if (mobile) await start.tap();
+  else await start.click();
+  await page.waitForSelector('.intro', { state: 'detached' });
+}
+
+export async function hit(button) {
+  await button.waitFor();
+  const result = await button.evaluate(b => {
+    const r = b.getBoundingClientRect();
+    const x = r.x + r.width / 2, y = r.y + r.height / 2;
+    return { x, y, target: document.elementFromPoint(x, y)?.closest('button') === b,
+      label: b.outerHTML.slice(0, 150), width: r.width, height: r.height };
+  });
+  assert.ok(result.target && result.width >= 44 && result.height >= 44, JSON.stringify(result));
+  return { x: result.x, y: result.y };
+}
+
+export async function canvasHits(page) {
+  const hits = await page.evaluate(() => [[.15, .7], [.82, .56], [.5, .5]].map(([x, y]) =>
+    document.elementFromPoint(x * innerWidth, y * innerHeight)?.id));
+  assert.deepEqual(hits, ['game', 'game', 'game']);
+}
+
+export async function kettle(page) {
+  await page.evaluate(() => {
+    const { player, structures } = window.__kk;
+    player.position.copy(structures.avoid[0]);
+    player.position.z -= 1.6;
+  });
+  const use = page.locator('.gather-btn').filter({ hasText: 'Use Kettle' });
+  await use.waitFor();
+  await use.evaluate(b => Promise.all(b.getAnimations().map(a => a.finished)));
+  await hit(use);
+  return use;
+}
+
+export async function touchDevice(page) {
+  const cdp = await page.context().newCDPSession(page);
+  return (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+}

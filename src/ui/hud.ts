@@ -4,6 +4,7 @@
  * (the exact class of bug that killed the old game's top-right corner).
  */
 import { store } from '../core/store';
+import type { Input } from '../core/input';
 import { ITEMS, itemGlyph } from '../data/items';
 import { audio } from '../audio/audio';
 
@@ -11,10 +12,12 @@ const MAX_CHIPS = 5;
 
 export class Hud {
   private inv: HTMLElement;
+  private actions: HTMLElement;
   private actionBtn: HTMLButtonElement;
   private cancelBtn: HTMLButtonElement;
   private satchelBtn: HTMLButtonElement;
   private diveBtn: HTMLButtonElement;
+  private jumpBtn: HTMLButtonElement;
   private timeChip: HTMLElement;
   private buffBox: HTMLElement;
   private toastBox: HTMLElement;
@@ -29,7 +32,7 @@ export class Hud {
       onAction: () => void;
       onSatchel: () => void;
       onCancel: () => void;
-      onDiveHold: (held: boolean) => void;
+      input: Input;
     }
   ) {
     // top-left: compact inventory chips
@@ -44,6 +47,7 @@ export class Hud {
     this.timeChip.className = 'chip';
     const muteBtn = document.createElement('button');
     muteBtn.className = 'icon-btn';
+    muteBtn.setAttribute('aria-label', 'Toggle sound');
     muteBtn.textContent = store.get().muted ? '🔇' : '🔊';
     muteBtn.addEventListener('click', () => {
       audio.toggleMute();
@@ -59,10 +63,15 @@ export class Hud {
     root.appendChild(this.buffBox);
 
     // bottom-right stack: satchel + action
-    const stack = document.createElement('div');
-    stack.className = 'hud-actions';
+    this.actions = document.createElement('div');
+    this.actions.className = 'hud-actions hidden';
+    const context = document.createElement('div');
+    const controls = document.createElement('div');
+    context.className = 'hud-context';
+    controls.className = 'hud-controls';
     this.satchelBtn = document.createElement('button');
     this.satchelBtn.className = 'satchel-btn';
+    this.satchelBtn.setAttribute('aria-label', 'Satchel');
     this.satchelBtn.innerHTML = '🎒';
     this.satchelBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -81,21 +90,18 @@ export class Hud {
       e.preventDefault();
       handlers.onCancel();
     });
-    // hold-to-dive button: only visible while swimming (main.ts toggles it)
+    this.jumpBtn = document.createElement('button');
+    this.jumpBtn.className = 'jump-btn';
+    this.jumpBtn.textContent = 'Jump';
+    handlers.input.bindHold(this.jumpBtn, 'jump');
     this.diveBtn = document.createElement('button');
     this.diveBtn.className = 'dive-btn hidden';
-    this.diveBtn.innerHTML = '🤿';
-    const diveStart = (e: PointerEvent) => {
-      e.preventDefault();
-      handlers.onDiveHold(true);
-    };
-    const diveEnd = () => handlers.onDiveHold(false);
-    this.diveBtn.addEventListener('pointerdown', diveStart);
-    this.diveBtn.addEventListener('pointerup', diveEnd);
-    this.diveBtn.addEventListener('pointercancel', diveEnd);
-    this.diveBtn.addEventListener('pointerleave', diveEnd);
-    stack.append(this.cancelBtn, this.actionBtn, this.diveBtn, this.satchelBtn);
-    root.appendChild(stack);
+    this.diveBtn.textContent = 'Dive';
+    handlers.input.bindHold(this.diveBtn, 'dive');
+    context.append(this.cancelBtn, this.actionBtn);
+    controls.append(this.diveBtn, this.jumpBtn, this.satchelBtn);
+    this.actions.append(context, controls);
+    root.appendChild(this.actions);
 
     // breath bubbles: bottom-center pill, only while diving matters
     this.breathMeter = document.createElement('div');
@@ -189,9 +195,12 @@ export class Hud {
     }
   }
 
-  /** show/hide the hold-to-dive button (main.ts: while swimming, not sailing) */
-  setDiveVisible(visible: boolean) {
-    this.diveBtn.classList.toggle('hidden', !visible);
+  setControls(live: boolean, swimming: boolean, sailing: boolean) {
+    this.actions.classList.toggle('hidden', !live);
+    this.jumpBtn.classList.toggle('hidden', sailing);
+    this.diveBtn.classList.toggle('hidden', sailing || !swimming);
+    const label = swimming ? 'Surface' : 'Jump';
+    if (this.jumpBtn.textContent !== label) this.jumpBtn.textContent = label;
   }
 
   /** breath as 0..1, or null to hide the meter entirely */
@@ -239,7 +248,8 @@ export class Hud {
         <div class="intro-card">
           <h1>Kettle <span class="amp">&amp;</span> Keel</h1>
           <p class="tagline">wash ashore · gather · brew · sail</p>
-          <p class="hint">left thumb to walk, right thumb to look<br/>WASD + mouse · click or E to use · Tab for satchel</p>
+          <p class="hint">Left thumb to walk · right thumb to look<br/>Hold Dive or Surface to swim</p>
+          <p class="hint desktop-hint">WASD + mouse · click or E to use · Tab for satchel<br/>Space to jump or surface · C or Shift to dive</p>
           <button class="begin-btn">Set foot on the island</button>
         </div>`;
       document.getElementById('app')!.appendChild(overlay);
