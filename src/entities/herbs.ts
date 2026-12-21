@@ -220,7 +220,7 @@ export class HerbField {
     this.toast(`+1 ${c.def.name}`);
   }
 
-  update(dt: number) {
+  update(dt: number, focus: THREE.Vector3, daylight: number) {
     this.clock += dt;
     for (const c of this.clusters) {
       c.group.rotation.z = Math.sin(this.clock * 1.4 + c.swayPhase) * 0.06;
@@ -245,10 +245,14 @@ export class HerbField {
         c.group.scale.setScalar(Math.min(1, c.group.scale.x + dt * 1.5));
       }
 
+      // Each tiny cluster is dozens of meshes. Skip distant, subpixel
+      // blossoms while keeping the regrowth timer and interaction live.
+      c.group.visible = c.state !== 'regrowing' && c.basePos.distanceToSquared(focus) < 74 * 74;
+      if (!c.group.visible) continue;
       const isTarget = interactions.active === c.inter;
       for (const b of c.blossoms) {
         const m = b.material as THREE.MeshLambertMaterial;
-        m.emissiveIntensity = isTarget ? 0.55 + Math.sin(this.clock * 6) * 0.3 : 0.12;
+        m.emissiveIntensity = isTarget ? .92 + Math.sin(this.clock * 6) * .27 : .12 + (1 - daylight) * .41;
       }
     }
   }

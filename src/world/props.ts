@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { heightAt, slopeAt, makeRng, ISLAND_RADIUS, ISLAND2_CENTER, ISLAND2_RADIUS } from './terrain';
 import { interactions } from '../core/interact';
 import { store } from '../core/store';
+import { hearth } from './lamplight';
 import { audio } from '../audio/audio';
 
 const rng = makeRng(9042);
@@ -37,8 +38,7 @@ function grassTuft(): THREE.Mesh {
 
 export interface Campfire {
   group: THREE.Group;
-  flame: THREE.Mesh;
-  light: THREE.PointLight;
+  fire: ReturnType<typeof hearth>;
   position: THREE.Vector3;
   perch: THREE.Vector3;
 }
@@ -70,12 +70,8 @@ function buildCampfire(pos: THREE.Vector3): Campfire {
     }
     g.add(s);
   }
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.28, 0.75, 6),
-    new THREE.MeshBasicMaterial({ color: 0xffa432, transparent: true, opacity: 0.92 })
-  );
-  flame.position.y = 0.55;
-  g.add(flame);
+  const fire = hearth();
+  g.add(fire.group);
 
   // the kettle
   const kettleMat = new THREE.MeshLambertMaterial({ color: 0xe8623d, flatShading: true });
@@ -87,16 +83,17 @@ function buildCampfire(pos: THREE.Vector3): Campfire {
   spout.rotation.z = -Math.PI / 3;
   const lid = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshLambertMaterial({ color: 0xf4b860 }));
   lid.position.y = 0.26;
-  kettle.add(belly, spout, lid);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(.305, .031, 4, 9, Math.PI), logMat);
+  arch.position.y = .13;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.21, .02, 4, 9), lid.material);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = .18;
+  kettle.add(belly, spout, lid, arch, rim);
   kettle.position.set(0.9, 0.3, 0.4);
   g.add(kettle);
 
-  const light = new THREE.PointLight(0xff9840, 0, 14, 1.8);
-  light.position.y = 1;
-  g.add(light);
-
   g.position.copy(pos);
-  return { group: g, flame, light, position: pos.clone(), perch };
+  return { group: g, fire, position: pos.clone(), perch };
 }
 
 /**
@@ -188,7 +185,6 @@ export class Props {
   readonly group = new THREE.Group();
   readonly campfire: Campfire;
   readonly wreck: Wreck | null;
-  private clock = 0;
 
   constructor(spawn: THREE.Vector3) {
     for (let i = 0; i < 55; i++) {
@@ -215,10 +211,7 @@ export class Props {
   }
 
   update(dt: number, daylight: number) {
-    this.clock += dt;
-    const flicker = 0.85 + Math.sin(this.clock * 11) * 0.1 + Math.sin(this.clock * 23.7) * 0.05;
-    this.campfire.flame.scale.set(flicker, flicker * (1 + Math.sin(this.clock * 7) * 0.12), flicker);
-    this.campfire.light.intensity = (0.35 + (1 - daylight) * 2.2) * flicker;
+    this.campfire.fire.update(dt, daylight);
   }
 }
 
@@ -230,7 +223,6 @@ export class Props {
 export class IslandTwoProps {
   readonly group = new THREE.Group();
   readonly campfire: Campfire;
-  private clock = 0;
 
   /** main.ts wires this to the brew panel */
   onUseKettle: (() => void) | null = null;
@@ -285,15 +277,11 @@ export class IslandTwoProps {
 
   private syncLit() {
     const lit = store.get().camp2Lit;
-    this.campfire.flame.visible = lit;
-    if (!lit) this.campfire.light.intensity = 0;
+    this.campfire.fire.group.visible = lit;
   }
 
   update(dt: number, daylight: number) {
     if (!store.get().camp2Lit) return;
-    this.clock += dt;
-    const flicker = 0.85 + Math.sin(this.clock * 11) * 0.1 + Math.sin(this.clock * 23.7) * 0.05;
-    this.campfire.flame.scale.set(flicker, flicker * (1 + Math.sin(this.clock * 7) * 0.12), flicker);
-    this.campfire.light.intensity = (0.35 + (1 - daylight) * 2.2) * flicker;
+    this.campfire.fire.update(dt, daylight);
   }
 }

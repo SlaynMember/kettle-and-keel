@@ -14,6 +14,7 @@ import { interactions } from '../core/interact';
 import { store } from '../core/store';
 import { audio } from '../audio/audio';
 import { WRECK_HULL_LINES, WRECK_RIG_LINES, CROSSING_TOASTS, type DialogueLine } from '../data/dialogue';
+import { mastLantern } from '../world/lamplight';
 import type { Water } from '../world/water';
 import type { Wreck } from '../world/props';
 import type { Player } from './player';
@@ -116,6 +117,7 @@ export class Boat {
   private hull: THREE.Group | null = null; // stage 1: on the sand
   private vessel: THREE.Group | null = null; // stage 2: afloat
   private sail: THREE.Mesh | null = null;
+  private lamp: THREE.Group | null = null;
   private hullLineIndex = 0;
   private rigLineIndex = 0;
   private chatterIndex = 0;
@@ -234,6 +236,8 @@ export class Boat {
     if (!restoring && this.stage !== 2) return; // guard: only launch at stage 2
     const { group, sail } = buildBoatMesh(true);
     group.rotation.order = 'YXZ'; // yaw first, then wave pitch/roll compose on top
+    this.lamp = mastLantern();
+    group.add(this.lamp);
     this.vessel = group;
     this.sail = sail;
     this.position.set(x, getWaterLevel(), z);
@@ -358,6 +362,9 @@ export class Boat {
     const fore = this.water.waveAt(this.position.x + fx * 2, this.position.z + fz * 2);
     const aft = this.water.waveAt(this.position.x - fx * 2, this.position.z - fz * 2);
     this.vessel.rotation.set((aft - fore) * 0.22, this.heading - Math.PI / 2, (aft - fore) * 0.08);
+
+    this.lamp?.getWorldPosition(this.water.lantern);
+    this.water.hull.set(this.position.x, this.position.z, fx, fz);
 
     // sail billows with speed
     if (this.sail) {

@@ -5,9 +5,11 @@ import { after, before } from 'node:test';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
 
+// An optional draft URL exercises exactly the same entry and local saves.
+const draft = process.env.KK_TEST_URL;
 let browser, server;
 before(async () => {
-  server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+  if (!draft) server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
   browser = await chromium.launch({ args: process.platform === 'darwin' ? ['--use-angle=metal'] : [] });
 });
 after(async () => {
@@ -15,13 +17,16 @@ after(async () => {
   await server?.close();
 });
 
-export async function game(t, { width = 844, height = 390, mobile = true, save } = {}) {
+export async function game(t, { width = 844, height = 390, mobile = true, save, low = false } = {}) {
   const page = await browser.newPage({
     viewport: { width, height }, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: mobile ? 3 : 1,
   });
   page.setDefaultTimeout(7000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => {
+    if (m.type() === 'error' && /WebGL|Shader Error/i.test(m.text())) errors.push(m.text());
+  });
   t.after(async () => {
     await page.close();
     assert.deepEqual(errors, []);
@@ -29,7 +34,9 @@ export async function game(t, { width = 844, height = 390, mobile = true, save }
   if (save) await page.addInitScript(data => {
     if (!localStorage.getItem('kk-save-v0')) localStorage.setItem('kk-save-v0', JSON.stringify(data));
   }, save);
-  await page.goto(server.resolvedUrls.local[0]);
+  const url = new URL(draft || server.resolvedUrls.local[0]);
+  if (low) url.searchParams.set('lighting', 'low');
+  await page.goto(url.href, { timeout: draft ? 45000 : 7000 });
   return page;
 }
 

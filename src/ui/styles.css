@@ -1165,7 +1165,7 @@ img.discovery-glyph-img {
   position: absolute;
   inset: 0;
   opacity: 0;
-  background: radial-gradient(ellipse at 50% 60%, rgba(21, 74, 94, 0.28) 0%, rgba(12, 48, 64, 0.55) 100%);
+  background: radial-gradient(ellipse at 50% 60%, rgba(21, 74, 94, 0.02) 0%, rgba(12, 48, 64, 0.2) 100%);
   transition: opacity 0.3s;
 }
 

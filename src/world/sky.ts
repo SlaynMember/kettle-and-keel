@@ -4,29 +4,18 @@
  */
 import * as THREE from 'three';
 import { makeRng } from './terrain';
+import { Atmosphere, cloudBanks, skydome } from './atmosphere';
 import { store } from '../core/store';
 
 const DAY_LENGTH = 360; // seconds for a full cycle
 
-interface SkyKey {
-  t: number;
-  zenith: number;
-  horizon: number;
-  sun: number;
-  ambient: number;
+// Preserve the original gameplay curve for sleep, music, shooting stars and NPCs.
+function solarPower(time: number) {
+  const t = Math.min(time, 1 - time);
+  if (t < 0.22) return (0.05 * t) / 0.22;
+  if (t < 0.28) return 0.05 + (0.5 * (t - 0.22)) / 0.06;
+  return Math.min(1, 0.55 + (0.45 * (t - 0.28)) / 0.12);
 }
-
-// t: 0 = midnight, 0.25 = sunrise, 0.5 = noon, 0.75 = sunset
-const KEYS: SkyKey[] = [
-  { t: 0.0, zenith: 0x0b1026, horizon: 0x1a2f38, sun: 0.0, ambient: 0.25 },
-  { t: 0.22, zenith: 0x1a2f4f, horizon: 0x5a4a58, sun: 0.05, ambient: 0.3 },
-  { t: 0.28, zenith: 0x4d7ea8, horizon: 0xf4a26b, sun: 0.55, ambient: 0.55 },
-  { t: 0.4, zenith: 0x63add2, horizon: 0xcfe6da, sun: 1.0, ambient: 0.8 },
-  { t: 0.6, zenith: 0x63add2, horizon: 0xcfe6da, sun: 1.0, ambient: 0.8 },
-  { t: 0.72, zenith: 0x4d6ea8, horizon: 0xf49b5b, sun: 0.55, ambient: 0.55 },
-  { t: 0.78, zenith: 0x1c2447, horizon: 0xb35a4a, sun: 0.05, ambient: 0.3 },
-  { t: 1.0, zenith: 0x0b1026, horizon: 0x1a2f38, sun: 0.0, ambient: 0.25 },
-];
 
 export class Sky {
   /** 0..1 time of day; starts mid-morning */
@@ -36,51 +25,38 @@ export class Sky {
   private readonly hemi: THREE.HemisphereLight;
   private readonly dome: THREE.Mesh;
   private readonly stars: THREE.Points;
-  private readonly uniforms = {
-    uZenith: { value: new THREE.Color() },
-    uHorizon: { value: new THREE.Color() },
-  };
+  readonly palette = new Atmosphere();
+  private readonly clouds?: THREE.Mesh;
+  private readonly fog = new THREE.Fog(0xbfe3ef, 28, 250);
+  readonly waterColor = new THREE.Color();
+  private readonly deep = new THREE.Color(0x052442);
+  private readonly lagoon = new THREE.Color(0x19849a);
 
-  constructor(private scene: THREE.Scene) {
-    const domeGeo = new THREE.SphereGeometry(520, 24, 16);
-    const domeMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: this.uniforms,
-      vertexShader: /* glsl */ `
-        varying vec3 vDir;
-        void main() {
-          vDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uZenith;
-        uniform vec3 uHorizon;
-        varying vec3 vDir;
-        void main() {
-          float f = pow(smoothstep(-0.05, 0.5, vDir.y), 0.75);
-          gl_FragColor = vec4(mix(uHorizon, uZenith, f), 1.0);
-        }
-      `,
-    });
-    this.dome = new THREE.Mesh(domeGeo, domeMat);
+  constructor(scene: THREE.Scene, low: boolean) {
+    this.palette.sample(this.time);
+    this.dome = skydome(this.palette);
     this.dome.frustumCulled = false;
     scene.add(this.dome);
+    if (!low) {
+      this.clouds = cloudBanks(this.palette);
+      scene.add(this.clouds);
+    }
 
     this.sun = new THREE.DirectionalLight(0xffeac2, 1.0);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    const s = 90;
+    const resolution = low ? 1024 : 2048;
+    this.sun.shadow.mapSize.set(resolution, resolution);
+    const s = 58;
     this.sun.shadow.camera.left = -s;
     this.sun.shadow.camera.right = s;
     this.sun.shadow.camera.top = s;
     this.sun.shadow.camera.bottom = -s;
     this.sun.shadow.camera.far = 400;
-    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.bias = -0.00028;
+    this.sun.shadow.normalBias = 0.055;
     scene.add(this.sun, this.sun.target);
 
-    this.moon = new THREE.DirectionalLight(0x8ea6c8, 0.0);
+    this.moon = new THREE.DirectionalLight(0x739bff, 0.0);
     scene.add(this.moon, this.moon.target);
 
     this.hemi = new THREE.HemisphereLight(0xbfe3ef, 0x7f9c53, 0.8);
@@ -111,7 +87,8 @@ export class Sky {
     this.stars = new THREE.Points(starGeo, starMat);
     scene.add(this.stars);
 
-    scene.fog = new THREE.Fog(0xbfe3ef, 70, 320);
+    scene.fog = this.fog;
+    scene.background = this.fog.color;
   }
 
   /** jump straight to morning (a lean-to's "Sleep until morning"); the natural midnight
@@ -123,27 +100,7 @@ export class Sky {
 
   /** 0 = full night, 1 = full day */
   get daylight(): number {
-    return THREE.MathUtils.smoothstep(this.sample().sun, 0.02, 0.6);
-  }
-
-  private sample(): { zenith: THREE.Color; horizon: THREE.Color; sun: number; ambient: number } {
-    const t = this.time % 1;
-    let a = KEYS[0];
-    let b = KEYS[KEYS.length - 1];
-    for (let i = 0; i < KEYS.length - 1; i++) {
-      if (t >= KEYS[i].t && t <= KEYS[i + 1].t) {
-        a = KEYS[i];
-        b = KEYS[i + 1];
-        break;
-      }
-    }
-    const f = b.t === a.t ? 0 : (t - a.t) / (b.t - a.t);
-    return {
-      zenith: new THREE.Color(a.zenith).lerp(new THREE.Color(b.zenith), f),
-      horizon: new THREE.Color(a.horizon).lerp(new THREE.Color(b.horizon), f),
-      sun: THREE.MathUtils.lerp(a.sun, b.sun, f),
-      ambient: THREE.MathUtils.lerp(a.ambient, b.ambient, f),
-    };
+    return THREE.MathUtils.smoothstep(solarPower(this.time), 0.02, 0.6);
   }
 
   update(dt: number, focus: THREE.Vector3) {
@@ -151,29 +108,41 @@ export class Sky {
     this.time = (this.time + dt / DAY_LENGTH) % 1;
     if (this.time < prev) store.set({ day: store.get().day + 1 });
 
-    const k = this.sample();
-    this.uniforms.uZenith.value.copy(k.zenith);
-    this.uniforms.uHorizon.value.copy(k.horizon);
-
-    // sun travels a tilted arc; angle 0 at midnight (below horizon)
-    const ang = (this.time - 0.25) * Math.PI * 2; // sunrise at east horizon
-    const sunDir = new THREE.Vector3(Math.cos(ang), Math.sin(ang), 0.35).normalize();
-    this.sun.position.copy(focus).addScaledVector(sunDir, 160);
+    const p = this.palette;
+    p.sample(this.time);
+    const power = solarPower(this.time);
+    const daylight = this.daylight;
+    this.sun.position.copy(focus).addScaledVector(p.direction, 160);
     this.sun.target.position.copy(focus);
-    this.sun.intensity = k.sun * 1.25;
-    this.sun.castShadow = k.sun > 0.05;
-
-    this.moon.position.copy(focus).addScaledVector(sunDir.clone().negate(), 160);
+    this.sun.color.copy(p.sun);
+    this.sun.intensity = power * 2.65;
+    this.sun.castShadow = power > 0.05;
+    this.moon.position.copy(focus).addScaledVector(p.direction, -160);
     this.moon.target.position.copy(focus);
-    this.moon.intensity = (1 - this.daylight) * 0.22;
+    this.moon.intensity = (1 - daylight) * 0.8;
+    this.hemi.intensity = p.intensity;
+    this.hemi.color.copy(p.fill);
+    this.hemi.groundColor.copy(p.bounce);
 
-    this.hemi.intensity = k.ambient;
-    this.hemi.color.copy(k.zenith).lerp(new THREE.Color(0xffffff), 0.4);
-
-    (this.stars.material as THREE.PointsMaterial).opacity = (1 - this.daylight) * 0.9;
+    this.stars.position.copy(focus);
+    (this.stars.material as THREE.PointsMaterial).opacity = (1 - daylight) * 0.86;
     this.stars.rotation.y += dt * 0.004;
-
-    (this.scene.fog as THREE.Fog).color.copy(k.horizon);
     this.dome.position.copy(focus);
+    if (this.clouds) {
+      this.clouds.position.copy(focus);
+      this.clouds.rotation.y += dt * 0.002;
+    }
+  }
+
+  /** Sample the camera after the follow rig moves. Hide the sky below the waterline. */
+  setSubmerged(under: boolean) {
+    this.dome.visible = !under;
+    this.stars.visible = !under && this.daylight < 1;
+    if (this.clouds) this.clouds.visible = !under;
+    this.fog.near = under ? 4 : 24;
+    this.fog.far = under ? 35 : 195 + 85 * this.daylight;
+    this.waterColor.copy(this.deep).lerp(this.lagoon, this.daylight);
+    if (under) this.fog.color.copy(this.waterColor);
+    else this.fog.color.copy(this.palette.horizon).lerp(this.palette.mid, 0.32);
   }
 }

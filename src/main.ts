@@ -6,6 +6,7 @@ import { store } from './core/store';
 import { interactions } from './core/interact';
 import { buildTerrain, heightAt, ISLAND2_CENTER, ISLAND2_RADIUS, nearerIsland } from './world/terrain';
 import { setWorldTime, getWaterLevel, tideRising } from './world/tide';
+import { skyRim } from './world/lamplight';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { Props, IslandTwoProps, KETTLE_RANGE } from './world/props';
@@ -35,8 +36,10 @@ import { audio, type MusicContext } from './audio/audio';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 
+// Opt-in for older phones and battery saving. Keep the same world and lighting cues.
+const low = new URLSearchParams(location.search).get('lighting') === 'low';
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, low ? 1.25 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -45,9 +48,10 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1100);
 
 // ---- world ----
-scene.add(buildTerrain());
-const sky = new Sky(scene);
-const water = new Water();
+const terrain = buildTerrain();
+scene.add(terrain);
+const sky = new Sky(scene, low);
+const water = new Water(sky, terrain, low);
 scene.add(water.mesh);
 
 // spawn: walk south from center until we hit the beach band
@@ -68,6 +72,7 @@ const leaves = new DriftingLeaves();
 scene.add(leaves.group);
 
 const player = new Player(spawn);
+skyRim(player.group);
 scene.add(player.group);
 
 // ---- ui ----
@@ -110,6 +115,7 @@ const structures = new Structures(toast);
 scene.add(structures.group);
 
 const gull = new Gull();
+skyRim(gull.group);
 scene.add(gull.group);
 
 const beachFinds = new BeachFinds(toast);
@@ -448,12 +454,13 @@ function tick() {
   audio.update(dt);
 
   sky.update(dt, player.position);
-  water.update(dt);
+  const closestFire = nearerIsland(player.position.x, player.position.z) === 2 ? props2.campfire : props.campfire;
+  water.update(dt, player.position, closestFire.fire.group.visible ? closestFire.position : null);
   props.update(dt, sky.daylight);
   props2.update(dt, sky.daylight);
   leaves.update(dt, player.position);
-  herbs.update(dt);
-  herbs2.update(dt);
+  herbs.update(dt, player.position, sky.daylight);
+  herbs2.update(dt, player.position, sky.daylight);
   resources.update(dt);
   resources2.update(dt);
   seafloor.update(dt);
@@ -477,18 +484,6 @@ function tick() {
   }
 
   // breath + underwater dressing
-  const waterLevel = getWaterLevel();
-  const camUnder = camera.position.y < waterLevel;
-  hud.setUnderwater(camUnder ? 1 : player.underwater ? 0.5 : 0);
-  const fog = scene.fog as THREE.Fog;
-  if (camUnder) {
-    fog.near = 3;
-    fog.far = 58;
-    fog.color.setHex(0x14536a);
-  } else {
-    fog.near = 70;
-    fog.far = 320;
-  }
   if (!player.swimming) input.releaseHold('dive');
   hud.setControls(inputLive, player.swimming, boat.sailing);
   const breathRelevant = player.swimming && (player.underwater || player.breath < player.breathMax - 0.5);
@@ -512,6 +507,9 @@ function tick() {
   }
 
   rig.update(dt, input, player.position);
+  const camUnder = water.setView(camera);
+  leaves.group.visible = !camUnder;
+  hud.setUnderwater(camUnder ? 1 : player.underwater ? 0.5 : 0);
 
   // context button: sailing wins, then placement, then the star prompt, then the nearest interactable
   if (!started || panel.isOpen || dialogue.isOpen || sleeping || cards.noteOpen) {

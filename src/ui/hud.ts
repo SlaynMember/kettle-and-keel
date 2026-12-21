@@ -115,7 +115,7 @@ export class Hud {
     // underwater wash: pure tint, never interactive
     this.underwaterTint = document.createElement('div');
     this.underwaterTint.className = 'underwater-tint';
-    root.appendChild(this.underwaterTint);
+    root.prepend(this.underwaterTint);
 
     // toasts
     this.toastBox = document.createElement('div');

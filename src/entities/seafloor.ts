@@ -67,19 +67,19 @@ function buildKelp(): THREE.Group {
 
 function buildOyster(): THREE.Group {
   const g = new THREE.Group();
-  const shellMat = new THREE.MeshLambertMaterial({ color: 0x9a8f7d, flatShading: true });
+  const shellMat = new THREE.MeshLambertMaterial({ color: 0xb58898, flatShading: true });
   const lower = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), shellMat);
   lower.scale.y = 0.35;
   lower.position.y = 0.1;
   const upper = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32, 0), shellMat);
   upper.scale.y = 0.3;
   upper.position.y = 0.26;
-  upper.rotation.z = 0.35; // slightly agape — something gleams inside
+  upper.rotation.z = 0.49; // slightly agape — something gleams inside
   const pearl = new THREE.Mesh(
-    new THREE.SphereGeometry(0.09, 8, 6),
-    new THREE.MeshLambertMaterial({ color: 0xf6f0e6, emissive: 0xd8cfc0, emissiveIntensity: 0.35 })
+    new THREE.SphereGeometry(0.113, 8, 6),
+    new THREE.MeshLambertMaterial({ color: 0xf6f0e6, emissive: 0xffe7ba, emissiveIntensity: 0.9 })
   );
-  pearl.position.set(0.1, 0.2, 0);
+  pearl.position.set(.205, .222, .045);
   pearl.name = 'pearl';
   g.add(lower, upper, pearl);
   return g;

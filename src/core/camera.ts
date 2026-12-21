@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { heightAt } from '../world/terrain';
+import { getWaterLevel } from '../world/tide';
 import type { Input } from './input';
 
 const DIST_DEFAULT = 9;
@@ -54,6 +55,11 @@ export class CameraRig {
       Math.cos(this.yaw) * cosP * this.dist
     );
     const desired = this.target.clone().add(offset);
+    // At the starting pitch the surface would hide even a diver on the
+    // seafloor. Ease just below the troughs once the sailor is deep enough.
+    const surface = getWaterLevel();
+    const dive = THREE.MathUtils.smoothstep(surface - playerPos.y, 2.15, 3.75);
+    desired.y -= Math.max(0, desired.y - (surface - .85)) * dive;
 
     // pull in when a prop (tree, rock) blocks the line to the player
     if (this.occluders) {
