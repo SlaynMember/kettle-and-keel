@@ -2,6 +2,8 @@
  * Tiny typed state store. One global bag of stringly-typed registry keys is
  * how the last game died; everything here is schema'd and persisted in one place.
  */
+import { ITEM_BY_ID, type ItemId } from '../data/items';
+import { GOALS } from '../data/guidance';
 
 export interface Inventory {
   [itemId: string]: number;
@@ -62,6 +64,11 @@ export interface BoatState {
   heading: number;
 }
 
+export interface BiscuitState {
+  cups: number;
+  lastSharedDay: number | null;
+}
+
 export interface GameState {
   version: 1;
   inventory: Inventory;
@@ -71,6 +78,8 @@ export interface GameState {
   buffs: Buffs;
   /** has the player talked to the seagull for the first time */
   gullMet: boolean;
+  /** One cup at a lit kettle per game day. The bath is the introduction only. */
+  biscuit: BiscuitState;
   /** has the first-night shooting star already played (once ever per save) */
   starSeen: boolean;
   /** index into data/guidance.ts GOALS — how far the on-screen guide has advanced */
@@ -160,6 +169,17 @@ function sanitizeBoat(p: unknown): BoatState {
   };
 }
 
+function sanitizeBiscuit(raw: unknown, day: number): BiscuitState {
+  if (raw && typeof raw === 'object') {
+    const { cups, lastSharedDay } = raw as Partial<BiscuitState>;
+    if (
+      typeof lastSharedDay === 'number' && Number.isSafeInteger(lastSharedDay) && lastSharedDay <= day &&
+      typeof cups === 'number' && Number.isSafeInteger(cups) && cups > 0 && cups <= lastSharedDay
+    ) return { cups, lastSharedDay };
+  }
+  return { cups: 0, lastSharedDay: null };
+}
+
 function load(): GameState {
   const fallback: GameState = {
     version: 1,
@@ -169,6 +189,7 @@ function load(): GameState {
     structures: [],
     buffs: { speed: 0, glow: 0, breath: 0 },
     gullMet: false,
+    biscuit: { cups: 0, lastSharedDay: null },
     starSeen: false,
     guideStep: 0,
     discovered: [],
@@ -182,19 +203,21 @@ function load(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return fallback;
     const p = JSON.parse(raw);
+    const day = Number.isSafeInteger(p.day) && p.day > 0 ? p.day : 1;
     return {
       version: 1,
       inventory: typeof p.inventory === 'object' && p.inventory ? p.inventory : {},
-      day: typeof p.day === 'number' ? p.day : 1,
+      day,
       muted: !!p.muted,
       structures: Array.isArray(p.structures) ? p.structures.map(sanitizeStructure).filter((s: unknown): s is PlacedStructure => s !== null) : [],
       buffs:
         p.buffs && typeof p.buffs === 'object'
           ? { speed: p.buffs.speed || 0, glow: p.buffs.glow || 0, breath: p.buffs.breath || 0 }
           : { speed: 0, glow: 0, breath: 0 },
-      gullMet: !!p.gullMet,
+      gullMet: p.gullMet === true,
+      biscuit: p.gullMet === true ? sanitizeBiscuit(p.biscuit, day) : fallback.biscuit,
       starSeen: !!p.starSeen,
-      guideStep: typeof p.guideStep === 'number' ? p.guideStep : 0,
+      guideStep: Number.isInteger(p.guideStep) ? Math.min(Math.max(p.guideStep, 0), GOALS.length - 1) : 0,
       discovered: Array.isArray(p.discovered) ? p.discovered.filter((d: unknown): d is string => typeof d === 'string') : [],
       beachFind: sanitizeBeachFind(p.beachFind),
       boat: sanitizeBoat(p.boat),
@@ -215,10 +238,16 @@ class Store {
     return this.state;
   }
 
-  set(patch: Partial<GameState>) {
-    this.state = { ...this.state, ...patch };
-    localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+  set(patch: Partial<GameState>): boolean {
+    const next = { ...this.state, ...patch };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(next));
+    } catch {
+      return false;
+    }
+    this.state = next;
     this.listeners.forEach((fn) => fn(this.state));
+    return true;
   }
 
   addItem(itemId: string, qty = 1) {
@@ -232,19 +261,31 @@ class Store {
     return this.state.inventory[itemId] ?? 0;
   }
 
-  /** Spend and grant a crafted output in one inventory change. */
-  spend(costs: Partial<Inventory>, output?: { id: string; qty: number }): boolean {
+  /** Commit the cost and its result together. Don't expose a half-finished action to a reload or listener. */
+  spend(
+    costs: Partial<Inventory>,
+    result: Partial<Pick<GameState, 'structures' | 'buffs' | 'biscuit'>> & { output?: { id: ItemId; qty: number } } = {},
+  ): boolean {
+    const { output, ...changes } = result;
     const inventory = { ...this.state.inventory };
     for (const [id, qty] of Object.entries(costs)) {
       if ((inventory[id] ?? 0) < (qty ?? 0)) return false;
-    }
-    for (const [id, qty] of Object.entries(costs)) {
       inventory[id] = (inventory[id] ?? 0) - (qty ?? 0);
       if (inventory[id] <= 0) delete inventory[id];
     }
     if (output) inventory[output.id] = (inventory[output.id] ?? 0) + output.qty;
-    this.set({ inventory });
-    return true;
+    return this.set({ ...changes, inventory });
+  }
+
+  /** Validate against the live save, even for a second tap from a stale panel. */
+  shareTea(id: ItemId): 'shared' | 'unavailable' | 'unsaved' {
+    const { gullMet, biscuit, day } = this.state;
+    const count = this.count(id);
+    if (!gullMet || biscuit.lastSharedDay === day || !ITEM_BY_ID.get(id)?.drinkable ||
+        !Number.isSafeInteger(count) || count < 1) return 'unavailable';
+
+    const saved = this.spend({ [id]: 1 }, { biscuit: { cups: biscuit.cups + 1, lastSharedDay: day } });
+    return saved ? 'shared' : 'unsaved';
   }
 
   subscribe(fn: Listener): () => void {

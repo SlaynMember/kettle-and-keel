@@ -543,10 +543,10 @@ export class Structures {
   private useBath(bath: LiveBath) {
     const d = bath.data;
     if (d.teaLoaded) return;
-    if (store.count('seamint_tea') <= 0) return;
-    if (!store.spend({ seamint_tea: 1 })) return;
-    d.teaLoaded = true;
-    this.persist();
+    const filled = { ...d, teaLoaded: true };
+    const structures = store.get().structures.map(s => s === d ? filled : s);
+    if (!store.spend({ seamint_tea: 1 }, { structures })) return;
+    bath.data = filled;
     this.tintWater(bath);
     audio.sfx('sfx-cast');
     this.onToast('Warm steam drifts off on the breeze…');

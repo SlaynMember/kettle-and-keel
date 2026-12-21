@@ -18,7 +18,7 @@ export const MEET_GULL: DialogueLine[] = [
   { speaker: 'gull', text: "…okay. That's the good stuff.", mood: 'pleased' },
   { speaker: 'you', text: 'Made it myself. Dried the leaves and everything.' },
   { speaker: 'gull', text: "Name's Biscuit. ADMIRAL Biscuit, of every wind from here to the reef.", mood: 'smug' },
-  { speaker: 'gull', text: "Keep the warm stuff coming, sailor, and maybe I'll tell you what's out past the shallows.", mood: 'pleased' },
+  { speaker: 'gull', text: "Bring a cup to the campfire, sailor. I'll meet you at the kettle. Once a day, mind.", mood: 'pleased' },
   { speaker: 'you', text: 'Deal, Admiral.' },
 ];
 

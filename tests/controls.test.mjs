@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { game, enter, hit, canvasHits, kettle, shot, touchDevice } from './game.mjs';
+import { game, enter, hit, canvasHits, kettle, shot, touchDevice, approach, use } from './game.mjs';
 
 async function atSea(page) {
   await page.evaluate(() => __kk.player.position.set(0, 0, 110));
@@ -29,6 +29,13 @@ test('phone entry, two thumbs, interrupted gestures, land and water controls', a
   const jumpPoint = { id: 2, ...await hit(jump) };
   await hit(page.locator('.satchel-btn'));
   await hit(page.locator('.icon-btn'));
+  await page.locator('.icon-btn').tap();
+  assert.equal(await page.evaluate(() => __kk.store.get().muted), true);
+  assert.equal(await page.evaluate(() => {
+    const jump = document.querySelector('.jump-btn').getBoundingClientRect();
+    const bag = document.querySelector('.satchel-btn').getBoundingClientRect();
+    return document.elementFromPoint((jump.right + bag.left) / 2, jump.top + 20)?.id;
+  }), 'game');
   await jump.tap();
   await page.waitForFunction(() => __kk.player.airborne);
   const origin = await page.evaluate(() => [__kk.player.position.z, __kk.rig.yaw]);
@@ -72,12 +79,14 @@ test('phone entry, two thumbs, interrupted gestures, land and water controls', a
   await page.evaluate(() => document.querySelector('.dive-btn').addEventListener('pointerdown', e => {
     window.diveId = e.pointerId;
   }, { once: true }));
-  await touch('touchStart', down);
-  await touch('touchMove', { ...down, x: down.x - 12 });
+  await touch('touchStart', stick, down);
+  await touch('touchMove', forward, { ...down, x: down.x - 12 });
   await page.waitForFunction(() => __kk.player.submerge > .6);
   await page.evaluate(() => document.querySelector('.dive-btn').releasePointerCapture(window.diveId));
-  await touch('touchMove', { ...down, x: down.x - 25 });
+  await touch('touchMove', forward, { ...down, x: down.x - 25 });
   await page.waitForFunction(() => __kk.player.submerge === 0);
+  assert.equal(await page.locator('.joystick.active').count(), 1);
+  assert.ok(await page.evaluate(() => __kk.player.moving > .5));
   await touch('touchEnd');
   await touch('touchStart', stick, down);
   await touch('touchMove', forward, down);
@@ -97,8 +106,23 @@ test('phone entry, two thumbs, interrupted gestures, land and water controls', a
   await touch('touchEnd');
   await page.reload();
   await enter(page);
+  assert.equal(await page.evaluate(() => __kk.store.get().muted), true);
   await canvasHits(page);
   await hit(jump);
+});
+
+test('boarding hides the water controls until the player goes overboard', async t => {
+  const page = await game(t, { save: { boat: { stage: 2, x: 0, z: 110, heading: 0 }, muted: true } });
+  await enter(page);
+  await approach(page, 'Board the boat');
+  await use(page, 'Board the boat');
+  await page.waitForFunction(() => __kk.boat.sailing);
+  await page.locator('.jump-btn').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.dive-btn').isVisible(), false);
+  await canvasHits(page);
+  await use(page, 'Dive overboard');
+  await hit(page.getByRole('button', { name: 'Surface' }));
+  await hit(page.getByRole('button', { name: 'Dive' }));
 });
 
 test('short landscape satchel scrolls by touch, keeps Close and the final recipe reachable', async t => {
@@ -108,6 +132,7 @@ test('short landscape satchel scrolls by touch, keeps Close and the final recipe
   const touch = await touchDevice(page);
   await enter(page);
   await canvasHits(page);
+  assert.equal(await page.locator('.discovery-card.hidden').count(), 1, 'existing inventory backfilled on entry');
   await page.locator('.satchel-btn').tap();
   const close = page.locator('.satchel-close');
   await hit(close);
@@ -147,6 +172,13 @@ test('desktop mouse, WASD, Space, C, Shift, E and panel keys', async t => {
   await page.keyboard.up('Space');
   await page.keyboard.up('w');
   await page.waitForFunction(() => !__kk.player.airborne);
+  for (const key of ['a', 's', 'd']) {
+    const position = await page.evaluate(() => __kk.player.position.toArray());
+    await page.keyboard.down(key);
+    await page.waitForFunction(([x, , z]) =>
+      Math.hypot(__kk.player.position.x - x, __kk.player.position.z - z) > .2, position);
+    await page.keyboard.up(key);
+  }
   const yaw = await page.evaluate(() => __kk.rig.yaw);
   await page.mouse.move(360, 260);
   await page.mouse.down();
@@ -173,5 +205,35 @@ test('desktop mouse, WASD, Space, C, Shift, E and panel keys', async t => {
     await page.keyboard.down('Space');
     await page.waitForFunction(() => __kk.player.submerge === 0);
     await page.keyboard.up('Space');
+  }
+});
+
+test('a full HUD leaves room for breath, three buffs and controls after rotation', async t => {
+  const page = await game(t, { width: 568, height: 320, save: {
+    inventory: { wood: 16, stone: 15, algae: 4, seamint: 4, emberbloom: 2, kelp: 3 },
+    muted: true, guideStep: 15, buffs: { speed: 120, glow: 145, breath: 165 },
+  } });
+  await enter(page);
+  await atSea(page);
+  for (const [width, height] of [[568, 320], [667, 375], [390, 844], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => { __kk.player.submerge = 2; });
+    await page.waitForSelector('.breath-meter:not(.hidden)');
+    await hit(page.locator('.jump-btn'));
+    await hit(page.locator('.dive-btn'));
+    const collisions = await page.evaluate(() => {
+      const selectors = ['.hud-inventory', '.hud-topright', '.guide-card', '.hud-buffs', '.breath-meter', '.hud-controls'];
+      const areas = selectors.map(s => document.querySelector(s).getBoundingClientRect());
+      const pairs = [];
+      for (const [i, a] of areas.entries()) {
+        for (const [j, b] of areas.entries()) {
+          if (i < j && a.right > b.left && a.left < b.right && a.top < b.bottom && a.bottom > b.top) {
+            pairs.push([selectors[i], selectors[j]]);
+          }
+        }
+      }
+      return pairs;
+    });
+    assert.deepEqual(collisions, [], width + '×' + height);
   }
 });

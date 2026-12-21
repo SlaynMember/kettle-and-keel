@@ -10,6 +10,7 @@ import { store } from '../core/store';
 import { audio } from '../audio/audio';
 
 const rng = makeRng(9042);
+export const KETTLE_RANGE = 3.2;
 
 function scatterPoint(cx: number, cz: number, radius: number, minH: number, maxH: number, maxSlope: number): THREE.Vector3 | null {
   for (let tries = 0; tries < 40; tries++) {
@@ -39,6 +40,7 @@ export interface Campfire {
   flame: THREE.Mesh;
   light: THREE.PointLight;
   position: THREE.Vector3;
+  perch: THREE.Vector3;
 }
 
 export interface Wreck {
@@ -57,10 +59,15 @@ function buildCampfire(pos: THREE.Vector3): Campfire {
     g.add(log);
   }
   const stoneMat = new THREE.MeshLambertMaterial({ color: 0x7d766b, flatShading: true });
+  const perch = pos.clone();
   for (let i = 0; i < 7; i++) {
     const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), stoneMat);
     const a = (i / 7) * Math.PI * 2;
     s.position.set(Math.cos(a) * 0.75, 0.08, Math.sin(a) * 0.75);
+    if (i === 3) {
+      perch.add(s.position);
+      perch.y += 0.14;
+    }
     g.add(s);
   }
   const flame = new THREE.Mesh(
@@ -89,7 +96,7 @@ function buildCampfire(pos: THREE.Vector3): Campfire {
   g.add(light);
 
   g.position.copy(pos);
-  return { group: g, flame, light, position: pos.clone() };
+  return { group: g, flame, light, position: pos.clone(), perch };
 }
 
 /**
@@ -260,7 +267,7 @@ export class IslandTwoProps {
         return store.count('wood') >= 2 ? 'Light the fire (2 wood)' : 'A cold campfire (needs 2 wood)';
       },
       position: this.campfire.position,
-      range: 3.2,
+      range: KETTLE_RANGE,
       priority: 3,
       action: () => {
         if (store.get().camp2Lit) {

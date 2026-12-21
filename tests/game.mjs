@@ -34,7 +34,10 @@ export async function game(t, { width = 844, height = 390, mobile = true, save }
 }
 
 export async function shot(page, name) {
-  if (process.env.KK_SHOTS) await page.screenshot({ path: process.env.KK_SHOTS + '/' + name + '.png', scale: 'css' });
+  if (!process.env.KK_SHOTS) return;
+  await page.evaluate(() => Promise.allSettled(document.getAnimations()
+    .filter(a => a.effect.getComputedTiming().iterations !== Infinity).map(a => a.finished)));
+  await page.screenshot({ path: process.env.KK_SHOTS + '/' + name + '.png', scale: 'css' });
 }
 
 export async function enter(page, mobile = true) {
@@ -68,7 +71,8 @@ export async function kettle(page) {
   await page.evaluate(() => {
     const { player, structures } = window.__kk;
     player.position.copy(structures.avoid[0]);
-    player.position.z -= 1.6;
+    player.position.x -= 2.1;
+    player.position.z -= 1.3;
   });
   const use = page.locator('.gather-btn').filter({ hasText: 'Use Kettle' });
   await use.waitFor();
@@ -80,4 +84,52 @@ export async function kettle(page) {
 export async function touchDevice(page) {
   const cdp = await page.context().newCDPSession(page);
   return (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+}
+
+// Use the documented playtest teleport only for travel. Prompts, crafting,
+// placement, dialogue and consumption are driven through the real UI.
+export async function approach(page, label) {
+  await page.waitForFunction(() => !__kk.player.busy);
+  await page.evaluate(label => {
+    const { interactions, player, heightAt } = __kk;
+    const items = [...interactions.items];
+    const node = items.find(i => i.label() === label && !items.some(other =>
+      other.priority > i.priority && other.position.distanceTo(i.position) <= other.range && other.label()));
+    if (!node) throw Error('No world interaction for ' + label);
+    const { x, z } = node.position;
+    player.position.set(x, heightAt(x, z), z);
+    if (label === 'Talk to the seagull' || label === 'Pour Seamint Tea') {
+      player.position.x += 1.2;
+      player.position.z -= 1.4;
+    }
+  }, label);
+}
+
+export async function use(page, label) {
+  const prompt = page.locator('.gather-btn').filter({ hasText: label });
+  await prompt.waitFor();
+  await prompt.evaluate(b => Promise.all(b.getAnimations().map(a => a.finished)));
+  await hit(prompt);
+  await prompt.tap();
+}
+
+export async function tapItem(button) {
+  await button.waitFor({ state: 'attached' });
+  await button.evaluate(b => b.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await hit(button);
+  await button.tap();
+}
+
+export async function dialogue(page, capture) {
+  const bar = page.locator('.dialogue-speech');
+  await page.waitForSelector('.dialogue:not(.hidden)');
+  const lines = [];
+  while (await page.evaluate(() => __kk.dialogue.isOpen)) {
+    if (lines.length > 20) throw Error('Dialogue did not close');
+    await page.waitForSelector('.dialogue-hint:not(.hidden)');
+    lines.push(await page.locator('.dialogue-text').textContent());
+    if (capture && lines.length === 1) await shot(page, capture);
+    await bar.tap();
+  }
+  return lines;
 }

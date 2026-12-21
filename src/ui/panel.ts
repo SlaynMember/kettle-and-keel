@@ -3,8 +3,9 @@
  * mobile satchel button. At the kettle it opens in brew mode with the
  * kettle recipes unlocked.
  */
-import { store, type Inventory } from '../core/store';
-import { ITEMS, RECIPES, ITEM_BY_ID, itemGlyph, type ItemDef, type RecipeDef } from '../data/items';
+import { store, type Buffs, type Inventory } from '../core/store';
+import { ITEMS, RECIPES, ITEM_BY_ID, itemGlyph, type ItemDef, type ItemId, type RecipeDef } from '../data/items';
+import { renderTea } from './tea';
 import { MYSTERY_TEASES } from '../data/dialogue';
 import { audio } from '../audio/audio';
 
@@ -13,10 +14,12 @@ export class SatchelPanel {
   private grid: HTMLDivElement;
   private recipeBox: HTMLDivElement;
   private title: HTMLDivElement;
+  private tea: HTMLDivElement;
   private kettleMode = false;
 
   onPlace: ((kind: NonNullable<ItemDef['placeable']>) => void) | null = null;
-  onDrink: ((buff: 'speed' | 'glow' | 'breath', seconds: number) => void) | null = null;
+  onDrink: ((id: ItemId, buff: keyof Buffs, seconds: number) => boolean) | null = null;
+  onShare: ((id: ItemId) => void) | null = null;
   private onToast: (msg: string) => void;
 
   constructor(root: HTMLElement, toast: (msg: string) => void) {
@@ -30,6 +33,7 @@ export class SatchelPanel {
           <div class="satchel-title">Satchel</div>
           <button class="satchel-close" aria-label="Close">✕</button>
         </div>
+        <div class="tea-offer" hidden></div>
         <div class="satchel-grid"></div>
         <div class="satchel-sub">Crafting</div>
         <div class="satchel-recipes"></div>
@@ -38,6 +42,7 @@ export class SatchelPanel {
     this.grid = this.el.querySelector('.satchel-grid')!;
     this.recipeBox = this.el.querySelector('.satchel-recipes')!;
     this.title = this.el.querySelector('.satchel-title')!;
+    this.tea = this.el.querySelector('.tea-offer')!;
     this.el.querySelector('.satchel-close')!.addEventListener('click', () => this.close());
     this.el.addEventListener('pointerdown', (e) => {
       if (e.target === this.el) this.close(); // tap backdrop to close
@@ -46,8 +51,11 @@ export class SatchelPanel {
     store.subscribe((s) => {
       const inventoryChanged = previous.inventory !== s.inventory;
       const recipesChanged = inventoryChanged || previous.discovered !== s.discovered;
+      const teaChanged = inventoryChanged || previous.biscuit !== s.biscuit ||
+        previous.gullMet !== s.gullMet || previous.day !== s.day;
       previous = s;
       if (!this.isOpen) return;
+      if (this.kettleMode && teaChanged) this.renderOffer();
       if (inventoryChanged) this.renderInventory();
       if (recipesChanged) this.renderRecipes();
     });
@@ -62,6 +70,7 @@ export class SatchelPanel {
     this.title.textContent = kettleMode ? 'The Kettle' : 'Satchel';
     this.el.inert = false;
     this.el.classList.remove('hidden');
+    this.renderOffer();
     this.renderInventory();
     this.renderRecipes();
     this.el.querySelector('.satchel-card')!.scrollTop = 0;
@@ -75,6 +84,22 @@ export class SatchelPanel {
 
   toggle() {
     this.isOpen ? this.close() : this.open(false);
+  }
+
+  showTeaError() {
+    this.tea.querySelector('p')!.textContent = 'Couldn’t save. You still have your tea. Try again.';
+  }
+
+  private renderOffer() {
+    const state = store.get();
+    this.tea.hidden = !this.kettleMode || !state.gullMet;
+    if (this.tea.hidden) {
+      this.tea.replaceChildren();
+      return;
+    }
+    renderTea(this.tea, state, (id) => {
+      if (this.isOpen && this.kettleMode) this.onShare?.(id);
+    });
   }
 
   private renderInventory() {
@@ -144,7 +169,7 @@ export class SatchelPanel {
       btn.textContent = r.station === 'kettle' && !this.kettleMode ? 'At kettle' : 'Craft';
       btn.disabled = !affordable || !atStation;
       btn.addEventListener('click', () => {
-        if (store.spend(r.inputs, { id: r.output, qty: r.outputQty })) {
+        if (store.spend(r.inputs, { output: { id: r.output, qty: r.outputQty } })) {
           audio.sfx('sfx-levelup');
           this.onToast(`Crafted ${out.name} ${out.emoji}`);
         }
@@ -182,12 +207,11 @@ export class SatchelPanel {
 
   private itemAction(item: ItemDef): { label: string; fn: () => void } | null {
     if (item.drinkable) {
+      const { buff, seconds } = item.drinkable;
       return {
         label: 'Drink',
         fn: () => {
-          if (store.spend({ [item.id]: 1 })) {
-            const buff = item.drinkable!.buff;
-            this.onDrink?.(buff, item.drinkable!.seconds);
+          if (this.onDrink?.(item.id, buff, seconds)) {
             audio.sfx('sfx-levelup');
             this.onToast(
               buff === 'speed'

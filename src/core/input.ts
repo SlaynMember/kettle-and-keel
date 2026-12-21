@@ -61,6 +61,7 @@ export class Input {
       if (e.code === 'Tab') e.preventDefault(); // must fire on repeats too, or held Tab walks focus into Chrome's UI
       if (e.repeat) return;
       this.keys.add(e.code);
+      if (e.code === 'Space') this.jumpPressed = true;
       if (e.code === 'KeyE') this.fireInteract();
       if (e.code === 'Tab' || e.code === 'KeyI') this.panelHandlers.forEach((fn) => fn());
       if (e.code === 'Escape') this.escapeHandlers.forEach((fn) => fn());
@@ -101,8 +102,11 @@ export class Input {
   };
 
   /** Drop a hold if its control goes away, even if the finger stays down. */
-  releaseDive() {
-    this.divePointer = null;
+  releaseHold(action: 'jump' | 'dive') {
+    if (action === 'jump') {
+      this.jumpPointer = null;
+      this.jumpPressed = false;
+    } else this.divePointer = null;
   }
 
   onInteract(fn: () => void) {

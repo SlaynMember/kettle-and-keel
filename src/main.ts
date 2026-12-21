@@ -8,7 +8,7 @@ import { buildTerrain, heightAt, ISLAND2_CENTER, ISLAND2_RADIUS, nearerIsland } 
 import { setWorldTime, getWaterLevel, tideRising } from './world/tide';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
-import { Props, IslandTwoProps } from './world/props';
+import { Props, IslandTwoProps, KETTLE_RANGE } from './world/props';
 import { DriftingLeaves } from './world/leaves';
 import { BeachFinds } from './world/beachfinds';
 import { Player } from './entities/player';
@@ -29,6 +29,7 @@ import { MEET_GULL, GULL_CHATTER, LAUNCH_CEREMONY, FIRST_LANDING, SHARK_SIGHTING
 import { GOALS, PRAISE_LINES } from './data/guidance';
 import { ITEM_BY_ID, type ItemId } from './data/items';
 import { FLAVOR } from './data/flavor';
+import { teaDialogue } from './data/biscuit';
 import { audio, type MusicContext } from './audio/audio';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -147,6 +148,10 @@ const sharks = new Sharks(player, toast);
 scene.add(sharks.group);
 boat.onBoardChange = (aboard) => {
   sharks.playerAboard = aboard;
+  if (aboard) {
+    input.releaseHold('jump');
+    input.releaseHold('dive');
+  }
 };
 props2.onUseKettle = () => panel.open(true);
 
@@ -168,7 +173,7 @@ structures.avoid.push(props.campfire.position);
 interactions.add({
   label: () => 'Use Kettle',
   position: props.campfire.position,
-  range: 3.2,
+  range: KETTLE_RANGE,
   priority: 3,
   action: () => panel.open(true),
 });
@@ -227,8 +232,7 @@ function checkDiscoveries() {
     .map(([id]) => id);
   const fresh = owned.filter((id) => !s.discovered.includes(id));
   if (fresh.length === 0) return;
-  store.set({ discovered: [...s.discovered, ...fresh] });
-  if (!started) return;
+  if (!store.set({ discovered: [...s.discovered, ...fresh] }) || !started) return;
   for (const id of fresh) {
     const flavor = FLAVOR[id as ItemId];
     const item = ITEM_BY_ID.get(id as ItemId);
@@ -259,10 +263,26 @@ const glowLight = new THREE.PointLight(0xffc37a, 0, 7, 1.6);
 player.group.add(glowLight);
 glowLight.position.y = 1.6;
 
-panel.onDrink = (buff, seconds) => {
-  buffs[buff] = Math.max(buffs[buff], seconds);
+panel.onDrink = (id, buff, seconds) => {
+  const duration = Math.max(buffs[buff], seconds);
+  if (!store.spend({ [id]: 1 }, { buffs: { ...buffs, [buff]: duration } })) return false;
+  buffs[buff] = duration;
+  return true;
 };
 panel.onPlace = (kind) => structures.startPlacement(kind);
+panel.onShare = (id) => {
+  // Recheck the actual hearth at the point of use, including the far shore's fire.
+  const fire = [props.campfire, props2.campfire].find(f =>
+    (f === props.campfire || store.get().camp2Lit) && player.position.distanceTo(f.position) <= KETTLE_RANGE);
+  if (!fire || boat.sailing || dialogue.isOpen) return;
+  const result = store.shareTea(id);
+  if (result === 'unsaved') panel.showTeaError();
+  if (result !== 'shared') return;
+  panel.close();
+  gull.flyTo(fire.perch, 'fire');
+  audio.sfx('sfx-levelup');
+  void dialogue.play(teaDialogue(id, store.get().biscuit.cups));
+};
 
 // the bird bath's rim, where the gull lands
 const GULL_PERCH_OFFSET = new THREE.Vector3(0.4, 1.0, 0);
@@ -272,8 +292,8 @@ let chatterIndex = 0;
 gull.onChat = async () => {
   if (!store.get().gullMet) {
     await dialogue.play(MEET_GULL);
-    store.set({ gullMet: true });
-    toast('Admiral Biscuit will stick around the bath now');
+    if (store.set({ gullMet: true })) toast('Share tea with Biscuit at the campfire kettle.');
+    else toast('Couldn’t save your meeting. Talk to Biscuit again.');
   } else {
     await dialogue.play(GULL_CHATTER[chatterIndex % GULL_CHATTER.length]);
     chatterIndex++;
@@ -331,7 +351,7 @@ let nightMusic = false; // hysteresis so the soundtrack doesn't flap at dusk
 let starWasActive = false; // edge-detects the shooting star ending, for the "Make a wish." toast
 let wasGasping = false; // edge-detects running out of breath, for the surfacing toast
 const clock = new THREE.Clock();
-const idleInput = { move: { x: 0, y: 0 } } as Input;
+const idleMove = { x: 0, y: 0 };
 
 function tick() {
   requestAnimationFrame(tick);
@@ -345,10 +365,10 @@ function tick() {
   input.update(inputLive);
   if (boat.sailing) {
     // aboard: the boat consumes movement, the player just rides the deck
-    boat.update(dt, inputLive ? input.move : idleInput.move);
+    boat.update(dt, input.move);
   } else {
-    player.update(dt, inputLive ? input : idleInput, rig.yaw);
-    boat.update(dt, idleInput.move); // still bobs at its mooring
+    player.update(dt, input, rig.yaw);
+    boat.update(dt, idleMove); // still bobs at its mooring
   }
 
   // buffs
@@ -469,7 +489,7 @@ function tick() {
     fog.near = 70;
     fog.far = 320;
   }
-  if (!player.swimming || boat.sailing) input.releaseDive();
+  if (!player.swimming) input.releaseHold('dive');
   hud.setControls(inputLive, player.swimming, boat.sailing);
   const breathRelevant = player.swimming && (player.underwater || player.breath < player.breathMax - 0.5);
   hud.setBreath(breathRelevant ? player.breath / player.breathMax : null);
@@ -518,13 +538,15 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
 });
 
+// A fast tap on the title can precede the first half-second guide check.
+checkDiscoveries();
 hud.showIntro().then(() => {
   started = true;
-  // reload with a brewed bath already sitting out: the gull flies in after a beat
+  // Start the arrival now so a delayed callback can't interrupt a visit to the fire.
   const savedBath = store.get().structures.find((s) => s.type === 'bird_bath' && s.teaLoaded);
   if (savedBath) {
     const pos = new THREE.Vector3(savedBath.x, heightAt(savedBath.x, savedBath.z), savedBath.z);
-    setTimeout(() => gull.flyTo(pos.add(GULL_PERCH_OFFSET)), 6000);
+    gull.flyTo(pos.add(GULL_PERCH_OFFSET));
   }
 });
 
@@ -540,6 +562,7 @@ Object.assign(window, {
     heightAt,
     getWaterLevel,
     store,
+    interactions,
     structures,
     gull,
     star,

@@ -5,6 +5,8 @@
  * meeting the gull at the bird bath (main.ts wires it up).
  */
 import type { DialogueLine } from '../data/dialogue';
+import { store } from '../core/store';
+import { tolerance } from '../data/biscuit';
 import { audio } from '../audio/audio';
 
 const CHARS_PER_SEC = 45;
@@ -103,7 +105,9 @@ export class DialoguePanel {
 
   private showLine() {
     const line = this.lines[this.lineIndex];
-    this.nameEl.textContent = line.speaker === 'you' ? 'You' : 'Gull';
+    const { gullMet, biscuit } = store.get();
+    const gullName = gullMet ? `Admiral Biscuit · ${tolerance(biscuit.cups).name}` : 'Gull';
+    this.nameEl.textContent = line.speaker === 'you' ? 'You' : gullName;
     this.portraitYou.classList.toggle('active', line.speaker === 'you');
     this.portraitGull.classList.toggle('active', line.speaker === 'gull');
     this.gullImg.src = line.speaker === 'gull' && line.mood ? GULL_MOOD_SRC[line.mood] : GULL_NEUTRAL;

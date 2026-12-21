@@ -22,6 +22,9 @@ export class Gull {
 
   private clock = 0;
   private flightT = 0;
+  private flightSeconds = FLY_SECONDS;
+  private bathPerch: THREE.Vector3 | null = null;
+  private firePerch: THREE.Vector3 | null = null;
   private curve: THREE.QuadraticBezierCurve3 | null = null;
   private restHeading = 0;
   private interactRemove: (() => void) | null = null;
@@ -106,16 +109,21 @@ export class Gull {
     });
   }
 
-  /** kick off the arrival swoop toward a perch (the bird bath rim) */
-  flyTo(perch: THREE.Vector3) {
+  /** The bath stays home. A shared cup brings Biscuit to a stone by the fire. */
+  flyTo(perch: THREE.Vector3, destination: 'bath' | 'fire' = 'bath') {
+    const visitFire = destination === 'fire';
+    if (visitFire && this.firePerch === perch) return;
+    if (!visitFire) this.bathPerch = perch;
+    this.firePerch = visitFire ? perch : null;
+    this.interactRemove?.();
+    this.interactRemove = null;
     const dir = new THREE.Vector3(perch.x, 0, perch.z);
     if (dir.lengthSq() < 0.0001) dir.set(0, 0, 1);
     dir.normalize();
-    const start = new THREE.Vector3(
-      perch.x + dir.x * SEAWARD_DIST,
-      perch.y + START_HEIGHT,
-      perch.z + dir.z * SEAWARD_DIST
-    );
+    const nearby = this.group.visible && this.group.position.distanceTo(perch) < SEAWARD_DIST;
+    const start = nearby ? this.group.position.clone() : perch.clone().addScaledVector(dir, visitFire ? 10 : SEAWARD_DIST);
+    if (!nearby) start.y += visitFire ? 6 : START_HEIGHT;
+    this.flightSeconds = nearby || visitFire ? Math.min(2.5, 0.8 + start.distanceTo(perch) / 12) : FLY_SECONDS;
     const control = new THREE.Vector3(
       THREE.MathUtils.lerp(start.x, perch.x, 0.5),
       Math.max(start.y, perch.y + 4),
@@ -150,8 +158,11 @@ export class Gull {
     if (this.state === 'away') return;
     this.clock += dt;
 
+    if (this.firePerch && this.bathPerch && playerPos.distanceTo(this.firePerch) > 5) {
+      this.flyTo(this.bathPerch);
+    }
     if (this.state === 'flying' && this.curve) {
-      this.flightT = Math.min(1, this.flightT + dt / FLY_SECONDS);
+      this.flightT = Math.min(1, this.flightT + dt / this.flightSeconds);
       const pos = this.curve.getPoint(this.flightT);
       this.group.position.copy(pos);
       const tangent = this.curve.getTangent(Math.min(0.999, this.flightT));
