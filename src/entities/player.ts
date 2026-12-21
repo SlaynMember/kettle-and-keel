@@ -175,7 +175,15 @@ export class Player {
     });
   }
 
+  /** Boarding interrupts either the swim stroke or the last step of a jump.
+   * The controller stops ticking at the helm, so clear its travel state now. */
+  board() {
+    this.swimming = this.underwater = this.gasping = this.airborne = false;
+    this.submerge = this.vy = this.moving = 0;
+  }
+
   rideDeck(dt: number, vessel: THREE.Group) {
+    this.breath = Math.min(this.breathMax, this.breath + BREATH_REFILL * dt);
     // The seat top is .68 above the keel origin. Follow its actual pitch and roll.
     this.group.position.set(-1.55, 0.68, 0.21).applyQuaternion(vessel.quaternion).add(vessel.position);
     this.group.quaternion.copy(vessel.quaternion);

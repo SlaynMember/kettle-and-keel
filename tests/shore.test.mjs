@@ -148,6 +148,31 @@ test('low lighting touch route picks, launches and boards from the shallows with
   assert.equal(deck.basket, false);
   for (const [x, y, z] of deck.feet)
     assert.ok(Math.abs(x + 1.55) < 0.35 && Math.abs(y - 0.815) < 0.04 && Math.abs(z) < 0.48, JSON.stringify(deck));
+  // The boom sweeps above both ankles. Its axis must clear the shins by a
+  // boot width even as the hull rolls. Measure in vessel space.
+  const gap = await page.evaluate(() => {
+    const { boat, player } = __kk;
+    const spar = boat.vessel.getObjectByName('boom');
+    const point = (h) => boat.vessel.worldToLocal(spar.localToWorld(player.position.clone().set(0, h, 0)));
+    const extent = spar.geometry.parameters.height / 2;
+    const a = point(-extent),
+      b = point(extent);
+    return Math.min(
+      ...['L', 'R'].map((s) => {
+        const pos = (part) =>
+          boat.vessel.worldToLocal(
+            player.group.getObjectByName(part + '-' + s).getWorldPosition(player.position.clone())
+          );
+        const ankle = pos('boot'),
+          knee = pos('knee');
+        const shin = ankle.clone().lerp(knee, (a.y - ankle.y) / (knee.y - ankle.y));
+        const dir = b.clone().sub(a);
+        const along = Math.max(0, Math.min(1, shin.clone().sub(a).dot(dir) / dir.lengthSq()));
+        return shin.distanceTo(a.clone().addScaledVector(dir, along));
+      })
+    );
+  });
+  assert.ok(gap > 0.2, 'boom to shin clearance ' + gap);
   assert.equal(deck.gathering, 1);
   assert.equal(deck.wood, 0);
   await use(page, 'Dive overboard');

@@ -77,23 +77,26 @@ function buildBoatMesh(withRig: boolean): { group: THREE.Group; sail: THREE.Mesh
     mast.position.set(0.5, 2.1, 0);
     const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.4, 5), WOOD);
     boom.rotation.z = Math.PI / 2;
-    boom.position.set(-0.65, 1.05, 0);
+    boom.name = 'boom';
+    boom.position.set(-1.15, 0, 0);
     // the algae-woven sail: a simple triangle between mast top and boom end
     const sailGeo = new THREE.BufferGeometry();
     sailGeo.setAttribute(
       'position',
       new THREE.BufferAttribute(
         new Float32Array([
-          0.5, 3.6, 0, // mast top
-          0.5, 1.05, 0, // mast at boom
-          -1.8, 1.05, 0, // boom end
+          0, 2.55, 0, // mast top
+          0, 0, 0, // pivot at the mast
+          -2.3, 0, 0, // boom end
         ]),
         3
       )
     );
     sailGeo.computeVertexNormals();
     sail = new THREE.Mesh(sailGeo, SAIL);
-    g.add(mast, boom, sail);
+    sail.position.set(0.5, 1.05, 0);
+    sail.add(boom);
+    g.add(mast, sail);
 
     const tiller = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.0, 5), WOOD_DARK);
     tiller.position.set(-2.0, 0.85, 0);
@@ -255,6 +258,7 @@ export class Boat {
 
   private embark() {
     if (this.sailing || this.stage !== 2) return;
+    this.player.board();
     this.sailing = true;
     this.speed = 0;
     this.toast('Hand on the tiller. The sea is listening.');
@@ -364,11 +368,10 @@ export class Boat {
     this.lamp?.getWorldPosition(this.water.lantern);
     this.water.hull.set(this.position.x, this.position.z, fx, fz);
 
-    // sail billows with speed
+    // Ease the boom out away from the helmsman's knees. Its foot and
+    // the luff stay attached as the sail turns around the mast.
     if (this.sail) {
-      const billow = 0.12 + Math.min(1, Math.abs(this.speed) / MAX_SPEED) * 0.35;
-      this.sail.scale.z = 1;
-      this.sail.rotation.x = billow * 0.4;
+      this.sail.rotation.y = -0.29 - Math.min(1, Math.abs(this.speed) / MAX_SPEED) * 0.12;
     }
   }
 }

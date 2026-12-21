@@ -115,14 +115,27 @@ test('boarding hides the water controls until the player goes overboard', async 
   const page = await game(t, { save: { boat: { stage: 2, x: 0, z: 110, heading: 0 }, muted: true } });
   await enter(page);
   await approach(page, 'Board the boat');
+  // Board from below the surface, while the boat is still in reach.
+  const touch = await touchDevice(page);
+  const dive = await hit(page.getByRole('button', { name: 'Dive' }));
+  await touch('touchStart', { id: 1, ...dive });
+  await page.waitForFunction(() => __kk.player.underwater && __kk.player.submerge > 1.2);
+  await touch('touchEnd');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.breath-meter')).opacity === '1');
   await use(page, 'Board the boat');
   await page.waitForFunction(() => __kk.boat.sailing);
   await page.locator('.jump-btn').waitFor({ state: 'hidden' });
   assert.equal(await page.locator('.dive-btn').isVisible(), false);
   await canvasHits(page);
+  await page.locator('.gather-btn').filter({ hasText: 'Dive overboard' }).waitFor();
+  const meter = page.locator('.breath-meter');
+  await meter.evaluate(el => Promise.allSettled(el.getAnimations().map(a => a.finished)));
+  assert.equal(await meter.evaluate(el => getComputedStyle(el).opacity), '0');
+  assert.equal(await page.locator('.underwater-tint').evaluate(el => el.style.opacity), '0');
   await use(page, 'Dive overboard');
   await hit(page.getByRole('button', { name: 'Surface' }));
   await hit(page.getByRole('button', { name: 'Dive' }));
+  assert.equal(await page.evaluate(() => __kk.player.submerge), 0);
 });
 
 test('short landscape satchel scrolls by touch, keeps Close and the final recipe reachable', async t => {
