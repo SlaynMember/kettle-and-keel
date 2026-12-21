@@ -30,7 +30,17 @@ export class DriftingLeaves {
   private clock = 0;
 
   constructor() {
-    const geo = new THREE.PlaneGeometry(0.14, 0.1);
+    // A folded lanceolate leaf, light catching just one side of the midrib.
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [-0.094, 0, 0, -0.01, 0.044, 0.008, 0.01, 0, 0.033, 0.112, 0.013, 0, -0.01, -0.045, 0],
+        3
+      )
+    );
+    geo.setIndex([0, 2, 1, 2, 3, 1, 0, 4, 2, 2, 4, 3]);
+    geo.computeVertexNormals();
     for (let i = 0; i < COUNT; i++) {
       const mat = new THREE.MeshLambertMaterial({
         color: COLORS[Math.floor(rng() * COLORS.length)],

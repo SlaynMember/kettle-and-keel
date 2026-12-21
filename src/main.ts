@@ -9,6 +9,7 @@ import { setWorldTime, getWaterLevel, tideRising } from './world/tide';
 import { skyRim } from './world/lamplight';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
+import { Shore } from './world/shore';
 import { Props, IslandTwoProps, KETTLE_RANGE } from './world/props';
 import { DriftingLeaves } from './world/leaves';
 import { BeachFinds } from './world/beachfinds';
@@ -81,6 +82,10 @@ const toast = (msg: string) => hud.toast(msg);
 
 const herbs = new HerbField(() => player.setAction('gather'), toast);
 scene.add(herbs.group);
+
+const shore = new Shore(props.wreck?.position ?? null, herbs.group, low);
+store.subscribe(({ structures }) => shore.clearPlots(structures));
+scene.add(shore.group);
 
 const resources = new ResourceField(spawn, (verb) => player.setAction(verb));
 scene.add(resources.group);
@@ -455,6 +460,7 @@ function tick() {
 
   sky.update(dt, player.position);
   const closestFire = nearerIsland(player.position.x, player.position.z) === 2 ? props2.campfire : props.campfire;
+  shore.update(dt, player.position);
   water.update(dt, player.position, closestFire.fire.group.visible ? closestFire.position : null);
   props.update(dt, sky.daylight);
   props2.update(dt, sky.daylight);

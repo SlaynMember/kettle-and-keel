@@ -3,6 +3,7 @@
  * Registered on the shared interaction system; the active cluster glows.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HERBS, type HerbDef } from '../data/items';
 import { heightAt, slopeAt, makeRng, ISLAND_RADIUS } from '../world/terrain';
 import { store } from '../core/store';
@@ -155,8 +156,37 @@ export function buildEmberbloom(def: HerbDef): { group: THREE.Group; blossoms: T
   return { group, blossoms };
 }
 
-function buildCluster(def: HerbDef): { group: THREE.Group; blossoms: THREE.Mesh[] } {
-  return def.id === 'seamint' ? buildSeamint(def) : buildEmberbloom(def);
+// All stems in a cluster sway and regrow together. Bake their local transforms
+// once, preserving a separate batch for the flowers that light up on approach.
+function buildCluster(def: HerbDef, pos: THREE.Vector3) {
+  const source = def.id === 'seamint' ? buildSeamint(def) : buildEmberbloom(def);
+  const accent = def.id === 'seamint' && pos.z > 24 && pos.z < 51 && Math.abs(pos.x) < 17;
+  const glowing = new Set(source.blossoms.map((b) => b.material));
+  const batches = new Map<THREE.MeshLambertMaterial, THREE.BufferGeometry[]>();
+  source.group.updateMatrixWorld();
+  source.group.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const material = node.material as THREE.MeshLambertMaterial;
+    const batch = batches.get(material) ?? [];
+    const g: THREE.BufferGeometry = node.geometry;
+    if (accent && glowing.has(material)) g.scale(1.38, 1.35, 1.38);
+    g.applyMatrix4(node.matrixWorld);
+    batch.push(g.index ? g.toNonIndexed() : g);
+    batches.set(material, batch);
+  });
+  const group = new THREE.Group();
+  const blossoms: THREE.Mesh[] = [];
+  for (const [mat, parts] of batches) {
+    const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
+    if (accent) {
+      mesh.scale.set(1.73, 1.52, 1.73);
+      mat.color.setHex(glowing.has(mat) ? 0x8aefff : 0x43a79a);
+      if (glowing.has(mat)) mat.emissive.setHex(0x5cdfff);
+    }
+    if (glowing.has(mat)) blossoms.push(mesh);
+    group.add(mesh);
+  }
+  return { group, blossoms };
 }
 
 export class HerbField {
@@ -164,13 +194,17 @@ export class HerbField {
   private clusters: HerbCluster[] = [];
   private clock = 0;
 
-  constructor(private onGather: () => void, private toast: (msg: string) => void, private cfg: HerbFieldCfg = ISLAND1_HERBS) {
+  constructor(
+    private onGather: () => void,
+    private toast: (msg: string) => void,
+    private cfg: HerbFieldCfg = ISLAND1_HERBS
+  ) {
     for (const def of HERBS) {
       const count = Math.max(2, Math.round(def.count * cfg.countScale));
       for (let i = 0; i < count; i++) {
         const pos = this.scatter(def);
         if (!pos) continue;
-        const { group, blossoms } = buildCluster(def);
+        const { group, blossoms } = buildCluster(def, pos);
         group.position.copy(pos);
         this.group.add(group);
         const cluster: HerbCluster = {
@@ -227,7 +261,7 @@ export class HerbField {
 
       if (c.state === 'gathering') {
         c.timer += dt;
-        const s = Math.max(0.01, 1 - c.timer * 4);
+        const s = Math.max(0.01, 1 - Math.max(0, c.timer - 0.13) / 0.15);
         c.group.scale.setScalar(s);
         if (c.timer >= 0.28) {
           c.state = 'regrowing';
@@ -245,14 +279,14 @@ export class HerbField {
         c.group.scale.setScalar(Math.min(1, c.group.scale.x + dt * 1.5));
       }
 
-      // Each tiny cluster is dozens of meshes. Skip distant, subpixel
+      // Skip distant, subpixel
       // blossoms while keeping the regrowth timer and interaction live.
       c.group.visible = c.state !== 'regrowing' && c.basePos.distanceToSquared(focus) < 74 * 74;
       if (!c.group.visible) continue;
       const isTarget = interactions.active === c.inter;
       for (const b of c.blossoms) {
         const m = b.material as THREE.MeshLambertMaterial;
-        m.emissiveIntensity = isTarget ? .92 + Math.sin(this.clock * 6) * .27 : .12 + (1 - daylight) * .41;
+        m.emissiveIntensity = isTarget ? 0.92 + Math.sin(this.clock * 6) * 0.27 : 0.12 + (1 - daylight) * 0.41;
       }
     }
   }

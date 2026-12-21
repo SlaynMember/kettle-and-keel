@@ -1,5 +1,5 @@
 // Against a Vite preview or a draft URL. No settings or saves leave this context.
-// node tools/lighting-review.mjs http://127.0.0.1:4173/ ../shots [desktop|phone|both] [--profile]
+// node tools/lighting-review.mjs http://127.0.0.1:4173/ ../shots [desktop|phone|both] [--profile] [--shore]
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -158,6 +158,18 @@ async function run(view) {
   };
 
   try {
+    if (process.argv.includes('--shore')) {
+      await pose(0.35, Math.PI, 0.38, 0, 46, 0);
+      await capture('spawn');
+      await pose(0.352, 0.2, 0.128, -6.65, 39.62, 0.24);
+      await capture('rows');
+      await pose(0.39, 2.92, 0.26, -8.4, 43.1, -0.46);
+      await capture('path', profile);
+      await pose(0.41, -1.92, 0.071, -11.95, 49.67, 0.52);
+      await capture('launch');
+      await pose(0.707, 1.08, 0.15, -10.67, 46.7, 1.43);
+      await capture('flood');
+    }
     await pose(0.783, -2.86, 0.014, 4.5, 46.1, 0.94);
     await action('Use Kettle');
     await press(page.getByRole('button', { name: /Share Seamint Tea/ }));
@@ -166,6 +178,10 @@ async function run(view) {
     while (await page.evaluate(() => __kk.dialogue.isOpen)) await press(page.locator('.dialogue-speech'));
     assert.equal(await page.evaluate(() => __kk.store.get().biscuit.cups), 1);
     await capture('camp');
+    if (process.argv.includes('--shore') && !profile) {
+      await pose(0.748, -0.66, 0.022, 4.5, 46.1, 0.67);
+      await capture('admiral');
+    }
     await pose(0.044, -2.98, 0.08, 4.5, 46.1, 0.94);
     await capture('night');
     await pose(0.345, -0.55, 0.21, 0, 46, 2.6);

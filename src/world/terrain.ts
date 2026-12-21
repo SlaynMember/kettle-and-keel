@@ -180,6 +180,49 @@ const PALETTE2: Palette = {
   rockHigh: 0x93918c,
 };
 
+// Only subdivide the home cove, where boots and fitted planks make the
+// difference between an analytic height and a broad triangle visible.
+// Keep boundary midpoints on the old edge to avoid opening a seam.
+function refineCove(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const idx = geo.getIndex()!;
+  const points = Array.from(pos.array),
+    faces: number[] = [];
+  const midpoints = new Map<number, number>();
+  const inside = (x: number, z: number) => x >= -22 && x <= 13 && z >= 25 && z <= 60;
+  const half = (a: number, b: number) => {
+    const key = Math.min(a, b) * pos.count + Math.max(a, b);
+    const cached = midpoints.get(key);
+    if (cached !== undefined) return cached;
+    const x = (pos.getX(a) + pos.getX(b)) * 0.5,
+      z = (pos.getZ(a) + pos.getZ(b)) * 0.5;
+    const y = inside(x, z) ? heightAt(x, z) : (pos.getY(a) + pos.getY(b)) * 0.5;
+    const id = points.length / 3;
+    points.push(x, y, z);
+    midpoints.set(key, id);
+    return id;
+  };
+  for (let i = 0; i < idx.count; i += 3) {
+    const a = idx.getX(i),
+      b = idx.getX(i + 1),
+      c = idx.getX(i + 2);
+    const x = pos.getX(a),
+      z = pos.getZ(a);
+    if (x < -24 || x > 15 || z < 23 || z > 62) {
+      faces.push(a, b, c);
+      continue;
+    }
+    const ab = half(a, b),
+      bc = half(b, c),
+      ca = half(c, a);
+    faces.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  const refined = new THREE.BufferGeometry();
+  refined.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  refined.setIndex(faces);
+  return refined;
+}
+
 function buildIslandMesh(cfg: IslandCfg, palette: Palette, size: number, segments: number): THREE.Mesh {
   let geo: THREE.BufferGeometry = new THREE.PlaneGeometry(size, size, segments, segments);
   geo.rotateX(-Math.PI / 2);
@@ -191,6 +234,7 @@ function buildIslandMesh(cfg: IslandCfg, palette: Palette, size: number, segment
   }
 
   // non-indexed so each triangle can hold a single flat color — the chunky look
+  if (cfg === ISLAND1) geo = refineCove(geo);
   geo = geo.toNonIndexed();
   const p = geo.attributes.position;
   const colors = new Float32Array(p.count * 3);

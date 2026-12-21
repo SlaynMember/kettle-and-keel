@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeRng } from './terrain';
+import { coastMap, coastUV } from './coast';
 import { getWaterLevel } from './tide';
 import { shafts } from './shafts';
 import type { Sky } from './sky';
@@ -49,6 +50,7 @@ const wave = /* glsl */ `
   }`;
 
 const surface = /* glsl */ `
+  ${coastUV}
   varying vec3 world;
   uniform vec3 sea, sky, horizon, sun, lantern, lagoon;
   uniform vec4 hull;
@@ -112,6 +114,31 @@ const surface = /* glsl */ `
       float gleam = exp(-dot(toLamp,toLamp)*.26 - abs(crossLamp)*3.);
       color += vec3(1.,.34,.045) * gleam * (.2 + 2.2*tile.g) * (1. - day*.6);
       opacity = mix(.64, .99, smoothstep(.02,.66,1.-grazing));
+      // The advancing lip is nearly transparent over sand. A broken second
+      // line catches on the bank behind it. Limit the effect to the home cove.
+      vec2 shoreUV=coastAt(uv);
+      float cove=coastWeight(shoreUV);
+      if(cove>0.){
+        float depth=world.y-(texture2D(coast,shoreUV).a*8.-4.);
+        float shallows=cove*(1.-smoothstep(.08,2.,depth));
+        float wavelet=tile.g*.056;
+        float lace=1.-smoothstep(.01,.15,tile.r);
+        #ifndef SIMPLE_SEA
+          vec3 curling=texture2D(ripples,uv*vec2(.151,.224)+vec2(.015,.036)*clock+tile.b*.036).rgb;
+          wavelet+=.065*curling.b;
+          lace=max(lace*.64,1.-smoothstep(.02,.24,curling.r));
+          float ring=length(uv-focus.xz)-mod(clock*.85,1.25);
+          float wading=(1.-smoothstep(.0,1.1,abs(world.y-focus.y)))*(1.-smoothstep(.9,1.27,length(uv-focus.xz)));
+          color+=vec3(.42,.74,.83)*wading*(1.-smoothstep(.0,.09,abs(ring+wavelet)))*(.09+.47*day);
+        #endif
+        float lip=1.-smoothstep(.015,.11,abs(depth-wavelet));
+        float wash=1.-smoothstep(.0,.16,abs(depth-.26-wavelet-.075*sin(clock*1.2+uv.x*.65)));
+        float white=cove*clamp(lip*(.53+lace*.76)+wash*lace*.74,0.,1.);
+        color=mix(color,vec3(.047,.598,.51)*(.085+.915*day)+color*.34,shallows*.69);
+        color=mix(color,vec3(.82,1.,.975)*(.13+.87*day),white);
+        opacity=mix(opacity,.17+.48*smoothstep(.0,1.45,depth),shallows);
+        opacity=mix(opacity,.94,white);
+      }
       // Let the player see through the near waves during a dive or ascent.
       float diving = smoothstep(1., 2.25, world.y - focus.y);
       opacity = mix(opacity,.34,diving * (1.-smoothstep(12.,26.,distanceToEye)));
@@ -146,6 +173,7 @@ export class Water {
       clock: this.clock,
       day: this.daylight,
       ripples: { value: rippleTile() },
+      coast: { value: coastMap(low) },
       submerged: this.submerged,
       lagoon: { value: this.lagoon },
       focus: { value: this.focus },
@@ -178,6 +206,7 @@ export class Water {
       fragmentShader: surface,
     });
     this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.name = 'home shallows';
     this.mesh.frustumCulled = false;
     // Write the water before transparent leaves, stars, sparks and spray.
     this.mesh.renderOrder = -1;
@@ -200,6 +229,7 @@ export class Water {
           );
         shader.fragmentShader =
           /* glsl */ `
+          ${coastUV}
           varying vec3 vShore;
           uniform vec3 focus, fire;
           uniform sampler2D ripples;
@@ -209,9 +239,28 @@ export class Water {
           ${wave}
           ${low ? '#define SIMPLE_SEA' : ''}
           ` +
-          shader.fragmentShader.replace(
-            '#include <opaque_fragment>',
-            /* glsl */ `
+          shader.fragmentShader
+            .replace(
+              '#include <color_fragment>',
+              /* glsl */ `
+            #include <color_fragment>
+            vec2 localUV=coastAt(vShore.xz);
+            float patchWeight=coastWeight(localUV);
+            if(patchWeight>0.){
+              vec3 soil=texture2D(coast,localUV).rgb;
+              float damp=1.-smoothstep(.06,.77,vShore.y-tide);
+              soil*=mix(vec3(1.),vec3(.73,.83,.88),damp);
+              #ifndef SIMPLE_SEA
+                vec3 grains=texture2D(ripples,vShore.xz*1.15).rgb;
+                float flakes=(grains.g-.5)*.13+(grains.b-.4)*.065;
+                soil*=1.+flakes+.072*smoothstep(.68,.86,grains.r);
+              #endif
+              diffuseColor.rgb=mix(diffuseColor.rgb,soil*soil,patchWeight);
+            }`
+            )
+            .replace(
+              '#include <opaque_fragment>',
+              /* glsl */ `
             float depth = tide + swell(vShore.xz) - vShore.y;
             // A short warm bounce off the hearth, plus contact below boots.
             vec3 delta = vShore - fire;
@@ -220,7 +269,7 @@ export class Water {
             vec3 feet = vShore - focus;
             outgoingLight *= .57 + .43 * smoothstep(.02,.89,dot(feet,feet));
             float wash = 1. - smoothstep(.01,.26,abs(depth-.065));
-            outgoingLight += vec3(.53,.92,1.) * wash * (.085+.5*day);
+            outgoingLight += vec3(.53,.92,1.) * wash * (.085+.5*day) * (1.-.82*patchWeight);
             if (depth > 0.) {
               outgoingLight *= vec3(.32,.86,.93);
               outgoingLight += lagoon * .35;
@@ -238,7 +287,7 @@ export class Water {
               #endif
             }
             #include <opaque_fragment>`
-          );
+            );
       };
     });
   }
