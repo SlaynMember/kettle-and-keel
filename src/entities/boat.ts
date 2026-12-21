@@ -348,9 +348,6 @@ export class Boat {
 
       // the player rides the deck; position tracks the boat for camera + interactions
       this.player.position.set(this.position.x, water + 0.55, this.position.z);
-      this.player.group.position.set(this.position.x - fx * 1.3, water + 0.45, this.position.z - fz * 1.3);
-      this.player.group.rotation.set(0, this.heading, 0);
-      this.player.group.scale.y = 1;
     }
 
     // bob on the same waves the shader draws, pitch with the swell
@@ -363,6 +360,7 @@ export class Boat {
     const aft = this.water.waveAt(this.position.x - fx * 2, this.position.z - fz * 2);
     this.vessel.rotation.set((aft - fore) * 0.22, this.heading - Math.PI / 2, (aft - fore) * 0.08);
 
+    if (this.sailing) this.player.rideDeck(dt, this.vessel);
     this.lamp?.getWorldPosition(this.water.lantern);
     this.water.hull.set(this.position.x, this.position.z, fx, fz);
 
