@@ -35,8 +35,13 @@ body,
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
+}
+
+#app {
+  position: relative;
+  height: 100dvh;
 }
 
 #game {
@@ -1030,4 +1035,124 @@ img.discovery-glyph-img {
 
 .buff-emoji {
   font-size: 15px;
+}
+
+/* Mobile layout: keep hit areas aligned, let game gestures through empty HUD
+   space, and allow inventory scrolling without affecting the game canvas. */
+#ui > .hud-actions,
+#ui > .hud-topright,
+#ui > .dialogue {
+  pointer-events: none;
+}
+.hud-actions button:not(.hidden),
+.hud-topright button,
+.dialogue:not(.hidden) .dialogue-bar { pointer-events: auto; }
+#ui .hud-actions.suspended { visibility: hidden; }
+
+.hud-vertical { display: flex; align-items: center; gap: 8px; }
+.hud-vertical button { touch-action: none; font-weight: 700; font-size: 14px; }
+.jump-btn {
+  display: none;
+  min-width: 68px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 999px;
+  color: #fff7ef;
+  background: var(--leaf);
+  box-shadow: 0 3px 0 #4e7832, 0 4px 14px rgba(43,30,20,.3);
+}
+.touch-play .jump-btn:not(.hidden) { display: block; }
+.jump-btn:active { transform: translateY(3px); box-shadow: none; }
+.dive-btn:not(.hidden) {
+  width: auto;
+  min-width: 68px;
+  height: 48px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: #fff7ef;
+}
+
+.touch-play .joystick.available {
+  top: auto;
+  left: calc(68px + env(safe-area-inset-left));
+  bottom: calc(68px + env(safe-area-inset-bottom));
+  opacity: .65;
+  margin: 0;
+  transform: translate(-50%, 50%);
+}
+.touch-play .joystick.available.active {
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  opacity: 1;
+}
+.touch-hint { display: none; }
+.touch-play .touch-hint { display: block; }
+.touch-play .keyboard-hint { display: none; }
+
+.satchel-card {
+  max-height: min(560px, calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.touch-play .satchel-close,
+.touch-play .icon-btn { min-width: 44px; min-height: 44px; }
+.touch-play .recipe-btn,
+.touch-play .inv-action { min-height: 44px; }
+.touch-play .chip,
+.touch-play .guide-card,
+.touch-play .icon-btn { backdrop-filter: none; }
+
+@media (max-width: 600px) {
+  .hud-inventory {
+    max-width: calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    top: calc(64px + env(safe-area-inset-top));
+    gap: 4px;
+  }
+  .hud-inventory .chip { font-size: 12px; padding: 4px 7px; gap: 3px; }
+  .hud-inventory img.chip-emoji { width: 16px; height: 16px; }
+  .hud-buffs { top: calc(106px + env(safe-area-inset-top)); }
+  .guide-card {
+    top: calc(152px + env(safe-area-inset-top));
+    max-width: min(200px, calc(100% - 24px));
+  }
+  .hud-actions { right: calc(12px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); gap: 8px; }
+  .gather-btn { padding: 12px 16px; font-size: 15px; min-height: 44px; max-width: 180px; }
+  .gather-btn.hidden { display: none; }
+  .satchel-btn { width: 52px; height: 52px; }
+  .toast-box { bottom: calc(128px + env(safe-area-inset-bottom)); width: min(72%, 230px); text-align: center; }
+  .toast { padding: 7px 10px; font-size: 13px; }
+  .discovery-card { top: calc(232px + env(safe-area-inset-top)); }
+  .satchel-card { width: min(430px, calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right))); padding: 12px; }
+  .recipe-row { flex-wrap: wrap; padding: 8px; }
+  .recipe-out { flex: 1 1 100%; }
+  .recipe-costs { flex: 1; flex-wrap: wrap; }
+  .dialogue { padding: 0 8px calc(12px + env(safe-area-inset-bottom)); }
+  .dialogue-bar { gap: 5px; }
+  .dialogue-portrait { width: 48px; height: 48px; padding: 2px; }
+  .dialogue-speech { min-width: 0; padding: 10px 12px 26px; }
+  .dialogue-hint { bottom: 6px; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud-inventory { max-width: 42%; }
+  .hud-inventory .chip { padding: 4px 8px; font-size: 12px; }
+  .hud-buffs { top: calc(50px + env(safe-area-inset-top)); }
+  .guide-card { top: calc(98px + env(safe-area-inset-top)); max-width: 180px; padding: 6px 10px; }
+  .guide-text { font-size: 12px; }
+  .hud-actions { right: calc(12px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); gap: 6px; }
+  .gather-btn { padding: 10px 14px; min-height: 44px; font-size: 14px; }
+  .gather-btn.hidden { display: none; }
+  .satchel-btn { width: 48px; height: 48px; }
+  .toast-box { bottom: calc(58px + env(safe-area-inset-bottom)); }
+  .breath-meter { bottom: calc(20px + env(safe-area-inset-bottom)); }
+  .intro { padding-top: calc(4px + env(safe-area-inset-top)); overflow-y: auto; touch-action: pan-y; }
+  .intro-card { padding: 12px; }
+  .intro-card h1 { font-size: 40px; }
+  .intro-card .tagline { margin-top: 6px; font-size: 12px; }
+  .intro-card .hint { margin-top: 10px; font-size: 13px; }
+  .begin-btn { margin-top: 14px; padding: 11px 24px; }
+  .dialogue-portrait { width: 60px; height: 60px; }
+  .dialogue-speech { min-height: 74px; padding: 8px 12px 24px; }
+  .dialogue-text { min-height: 2.3em; font-size: 14px; }
 }

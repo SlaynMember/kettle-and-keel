@@ -34,18 +34,37 @@ import { audio, type MusicContext } from './audio/audio';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+// Backing-buffer resolution is independent of the CSS viewport. Keep high-DPI
+// phones from drawing millions of unnecessary pixels; desktop retains its cap.
+const coarsePointer = window.matchMedia('(pointer: coarse)');
+const handheld = () => coarsePointer.matches || (navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) < 600);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !handheld() });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1100);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1100);
+function resizeViewport() {
+  const width = Math.max(1, canvas.clientWidth);
+  const height = Math.max(1, canvas.clientHeight);
+  const dpr = window.devicePixelRatio || 1;
+  const pixelRatio = handheld() ? Math.min(dpr, 1.5, Math.sqrt(1_200_000 / (width * height))) : Math.min(dpr, 2);
+  if (renderer.getPixelRatio() !== pixelRatio) renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  // A narrow portrait view needs a wider vertical FOV to keep routes readable.
+  // Preserve the existing 60° setting in desktop/landscape.
+  camera.fov = handheld() && camera.aspect < 1
+    ? THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(22)) / camera.aspect)), 60, 88)
+    : 60;
+  camera.updateProjectionMatrix();
+}
+resizeViewport();
 
 // ---- world ----
 scene.add(buildTerrain());
 const sky = new Sky(scene);
+if (handheld()) sky.sun.shadow.mapSize.set(1024, 1024);
 const water = new Water();
 scene.add(water.mesh);
 
@@ -139,6 +158,9 @@ hud = new Hud(uiRoot, {
   onCancel: () => structures.cancelPlacement(),
   onDiveHold: (held) => {
     input.diveTouch = held;
+  },
+  onJumpHold: (held) => {
+    input.jumpTouch = held;
   },
 });
 
@@ -343,10 +365,11 @@ function tick() {
   if (!started) {
     rig.yaw += dt * 0.05; // slow establishing orbit behind the intro overlay
   }
-  input.update();
   setWorldTime(sky.time); // stamp the tide before anything samples the water
 
   const inputLive = started && !panel.isOpen && !dialogue.isOpen && !sleeping && !cards.noteOpen;
+  input.setGameplayActive(inputLive);
+  input.update();
   if (boat.sailing) {
     // aboard: the boat consumes movement, the player just rides the deck
     boat.update(dt, inputLive ? input.move : idleInput.move);
@@ -470,7 +493,8 @@ function tick() {
     fog.near = 70;
     fog.far = 320;
   }
-  hud.setDiveVisible(started && player.swimming && !boat.sailing && !panel.isOpen && !dialogue.isOpen);
+  hud.setPlayControls(inputLive, boat.sailing, player.swimming);
+  hud.setDiveVisible(inputLive && player.swimming && !boat.sailing);
   const breathRelevant = player.swimming && (player.underwater || player.breath < player.breathMax - 0.5);
   hud.setBreath(breathRelevant ? player.breath / player.breathMax : null);
   if (player.gasping && !wasGasping) toast('You bob up, lungs burning.');
@@ -512,11 +536,10 @@ function tick() {
   renderer.render(scene, camera);
 }
 
-window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-});
+window.addEventListener('resize', resizeViewport);
+coarsePointer.addEventListener('change', resizeViewport);
+window.visualViewport?.addEventListener('resize', resizeViewport);
+new ResizeObserver(resizeViewport).observe(document.getElementById('app')!);
 
 hud.showIntro().then(() => {
   started = true;
@@ -534,6 +557,8 @@ tick();
 Object.assign(window, {
   __kk: {
     player,
+    input,
+    renderer,
     rig,
     sky,
     camera,
