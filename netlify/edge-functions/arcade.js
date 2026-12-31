@@ -1,12 +1,12 @@
 // Will's Arcade grants a launch by signed form POST. No password or private key here.
-const arcade = 'https://wills-arcade.alluvium-7416.chatgpt.site'
+const arcade = 'https://wills-arcade.netlify.app'
 const host = 'kettle-and-keel.netlify.app'
 const entry = arcade + '/play/keel'
 const publicKey = {
-  kty: 'EC',
-  x: 'jBMdOZ57Vizv6GFLi_5A-rVagdMsNopE52qWHEHU33c',
-  y: '9ZTPN3AjSfuRoaolYTGZqJqa9EtKqngU81kvxLZLG_E',
-  crv: 'P-256',
+  "kty": "EC",
+  "x": "OP5ckuee2lTwacPJry8SPYvYKA0No0zXatEiiMfFr2A",
+  "y": "LI0F3NDVWQFsZu_WRqNJKVDgg9cmsfi6P0XxT1i8Pqo",
+  "crv": "P-256"
 }
 const baseHeaders = {
   'Cache-Control': 'private, no-store',
